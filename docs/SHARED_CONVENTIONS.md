@@ -135,3 +135,20 @@ Template-owned GitHub workflows and CI templates must use Node 24-compatible off
 | Go | `main.go`, `cmd/*.go` | `func main()` calls into `internal/` |
 | Rust | `main.rs`, `bin/*.rs` | `fn main()` calls lib functions |
 | Bash | `run.sh`, `cli.sh` | Source lib functions, call them |
+
+## Execution and Acceptance Split
+
+Execution produces the artifact; acceptance judges it. Never the same role, never the same actor.
+
+- **Execution** runs on the fastest executor that can finish with evidence (DeepSeek-class workers through Orca in this workspace). Executors do not sign off their own work.
+- **Acceptance** runs on the strongest reviewer available: `council-engineer` for the technical part and the `auditor` service for an independent read. Both carry `allowed_modes: ["review"]`; a deadline never widens them.
+- A verdict names the artifact (commit SHA, path set, remote SHA read back after push) and the evidence actually read. A green check on a neighbouring tree is not acceptance; the honest answer there is `blocked`.
+- Handoffs state root, base commit, exact path set, commands with exit status, evidence paths, what was deliberately not done, and the timebox. Missing item means `blocked`.
+
+### Shell hooks are inert until allowlisted
+
+A hook runs only when its `(event, command)` pair is allowlisted for that profile. Verify with `hermes hooks list` and `hermes hooks doctor` (executable, allowlisted, unchanged since approval, clean synthetic run), then require one entry in the hook log from a real session. A synthetic `probe-session` row proves the script runs, not that the event fires. A metadata-only hook is an observer: it does not block, rewrite, or continue work.
+
+### Log, commit, push
+
+Every material action is logged with root, command, exit status, and effect. Commit per project on a dedicated branch with an explicit path list; never `reset`, `clean`, `force`, or `add -A` over foreign work. After pushing, read the remote ref back and compare — an exit code is not remote state. Full procedure: `.claude/library/process/execution-acceptance-split.md`; agent skill: `.agents/skills/codex-execution-acceptance-split/SKILL.md`.
