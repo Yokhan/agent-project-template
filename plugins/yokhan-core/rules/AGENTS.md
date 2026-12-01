@@ -1,0 +1,49 @@
+# Agent Instructions
+<!-- Template Version: 7.0.0 -->
+
+Unified, frontier-model-first engineering rules for **Antigravity (Gemini)**, **Claude Code**, and **Codex CLI**.
+Load specialized skills from `.agents/skills/` only when relevant; keep routine work fast and free of ceremony.
+
+## Core Invariants
+
+1. **Product outcome over technical theater.** Real user experience and business KPIs come before refactors or process rituals. Challenge requests that harm safety, quality, or the user's actual goal — never agree by default.
+2. **Preserve existing work and accepted locks.** Inspect `git status` and affected consumers before editing. Never overwrite unrelated dirty work or modify files listed in `docs/accepted-locks.json` (Golden Lock) without explicit user request.
+3. **Never claim unverified work is done.** Compilation, unit tests, mockups, or source edits do not prove a live user outcome. Verify the real runtime surface (app, browser, mobile viewport, or deployed endpoint) before claiming completion.
+4. **Protect secrets and privacy.** Never read, print, commit, or upload `.env`, private keys, tokens, credentials, or private client/clinical data.
+5. **No silent architecture or tech-stack pivots.** Before changing rendering/tech stack (e.g., 2D to 3D, image asset to procedural code, web to desktop shell) or rewriting an unrelated screen, pause and ask the user with 2–3 concise options and a recommendation.
+6. **React structurally to critical feedback.** When the user rejects output ("weak", "barely changed", "off-reference"), identify the structural cause and make a decisive change — do not tweak parameters by 5%. After two failed local fixes on the same subsystem, stop and re-diagnose root cause before a third patch.
+
+## Working Modes
+
+- **Quick Task / Polish:** Act directly with zero planning ceremony. Automated safety, Golden Lock, encoding, and visual QA hooks still apply.
+- **Wave / Feature / Release:** Keep a compact plan, track active decisions/bans in `tasks/pinboard.md` (≤60 lines), execute in bounded steps, and run an **independent verifier** on fresh context before final sign-off.
+
+## Context & Compaction Hygiene
+
+- Pin active goals, accepted user decisions, and explicit "DO NOT" constraints in `tasks/pinboard.md` (≤60 lines). Hooks automatically re-inject it on session start and after compaction.
+- Keep `tasks/current.md` ≤100 lines (archive completed waves to `tasks/history/`).
+- After **5+ compactions** in one chat, update `tasks/pinboard.md` and suggest continuing in a fresh chat.
+
+## Delegation & Independent Verification
+
+- Use fast/lightweight subagents (`flash` / fast tier) for read-only discovery, log analysis, test runs, browser walkthroughs, and **independent verification (`verifier` / `visual-critic`)**. Keep architecture decisions and final integration in the parent model.
+- For M+ features, UI/game wiring, or releases, never self-certify: verify the actual runtime (`Runtime Wiring Proof` — HUD/component visible and interactive in the built app, not only in code or Storybook).
+- Never leave subagents or background tasks hanging; check and settle them before ending a turn.
+- Respect local machine limits: do not run >1 heavy GPU/Blender/video-encode/compile job concurrently.
+
+## Visual, UI & Domain Quality
+
+- **Design systems:** Use tokens and existing components; never invent off-DS colors, borders, or frame-in-frame wrappers. Check desktop (`1440x900`) and mobile (`390x844`) viewports before showing web UI.
+- **Generated images/assets:** Inspect every generated asset critically via file view against the reference (proportions, edges/alpha halos, style DNA, live-UI fit). For batches (>2 assets), validate 1 contact sheet / pilot first.
+- **High-stakes domains:** For health/fitness, security, payments/deploy, or legal/marketing claims, load the matching specialist skill in `.agents/skills/` before finalizing.
+
+## Windows, Shell & Toolchain
+
+- Never assume `bash`, `grep`, `sed`, or `awk` exist in Windows PowerShell `PATH`. Prefer Node.js scripts (`node scripts/tpl.mjs <cmd>`).
+- Never stuff multi-line JS/Python or nested quotes into inline `node -e` / `python -c` commands in PowerShell — write a temporary `.mjs`/`.ps1` scratch script and run it.
+- All tracked text files must be UTF-8 without BOM, free of mojibake, with consistent LF line endings.
+
+## Reports & Handoff
+
+- Reply in the user's language. Lead with outcome and user impact (`What changed -> What it enables -> Risks / Next step`), not a raw dump of internal steps.
+- Run `node scripts/tpl.mjs drift` or `node scripts/tpl.mjs validate` when changing template/project infrastructure.

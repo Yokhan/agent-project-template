@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "note": "Server and deployment inventory (no secrets or passwords!). Always check before SSH/Nginx/DNS/VPN commands.",
+  "servers": [
+    {
+      "id": "example-prod",
+      "role": "web-app",
+      "hostAlias": "ssh-alias-from-ssh-config",
+      "domains": ["example.com"],
+      "criticalServices": ["nginx"],
+      "carriesActiveVpn": false
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "requireJson": false,
+  "schema": "project.art_prompt.v1",
+  "allowedStyleIds": [],
+  "requireExistingAnchors": false,
+  "bannedPositivePhrases": [
+    "watermark",
+    "stock logo"
+  ]
+}

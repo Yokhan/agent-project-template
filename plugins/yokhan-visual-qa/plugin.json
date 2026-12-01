@@ -1,0 +1,12 @@
+{
+  "name": "yokhan-visual-qa",
+  "displayName": "Yokhan Visual & Asset QA (v7)",
+  "version": "7.0.0",
+  "description": "Critical visual and asset QA gates for UI, game, and media projects: Style-DNA prompt guard, mandatory post-generation image inspection, and Stop design-system checks.",
+  "author": "Yokhan",
+  "suggestedPrompts": [
+    "Run a critical visual QA pass on the latest generated assets against the reference",
+    "Audit this landing page on desktop 1440x900 and mobile 390x844 viewports",
+    "Set up .agents/visual-qa.json and art-style-contract.json for this project"
+  ]
+}

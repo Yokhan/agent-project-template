@@ -1,0 +1,43 @@
+{
+  "yokhan-visual-qa": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "invoke_subagent|generate_image|run_command|write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "read_file|invoke_subagent|generate_image",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual",
+        "timeout": 10
+      }
+    ]
+  }
+}

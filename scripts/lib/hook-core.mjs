@@ -1,0 +1,326 @@
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { checkFilesTextPolicy } from "./text-policy.mjs";
+
+const SENSITIVE_PATH_PATTERNS = [
+  /(?:^|[\\/])\.env(?:\.(?!example$|sample$|template$).+)?$/i,
+  /(?:^|[\\/])id_(?:rsa|ed25519|ecdsa|dsa)(?:\.pub)?$/i,
+  /\.(?:pem|key|p12|pfx|jks)$/i,
+  /(?:^|[\\/])(?:credentials|secrets?)\.(?:json|ya?ml|toml|txt|ini)$/i,
+  /(?:^|[\\/])\.ssh[\\/]/i,
+  /(?:^|[\\/])\.aws[\\/]credentials$/i,
+];
+
+const DANGEROUS_CMD_PATTERNS = [
+  {
+    re: /\brm\s+-[a-zA-Z]*(?:r[a-zA-Z]*f|f[a-zA-Z]*r)[a-zA-Z]*\s+(?:\/(?:\s|$)|~(?:\s|$)|\/\*|\.\.(?:\/|\\|\s|$)|[A-Za-z]:[\\/]\s*$)/i,
+    reason: "Catastrophic recursive delete outside project scope is blocked.",
+  },
+  {
+    re: /\bRemove-Item\b[^\n]*-Recurse[^\n]*-Force[^\n]*(?:[A-Za-z]:\\(?:\s|$)|~(?:\s|$)|\.\.(?:\\|\/|\s|$))/i,
+    reason: "Catastrophic PowerShell recursive delete outside project scope is blocked.",
+  },
+  {
+    re: /\bgit\s+push\b(?:[^\n]*(?:--force|-f)\b[^\n]*\b(?:main|master)\b|[^\n]*\b(?:main|master)\b[^\n]*(?:--force|-f)\b)/i,
+    reason: "Force-pushing to main/master is blocked.",
+  },
+  {
+    re: /\b(?:curl|wget|irm|Invoke-RestMethod)\b[^\n]*\|\s*(?:sh|bash|zsh|iex|Invoke-Expression)\b/i,
+    reason: "Pipe-to-shell execution is blocked for security.",
+  },
+  {
+    re: /\b(?:taskkill|Stop-Process|pkill|killall)\b[^\n]*(?:antigravity|codex-acp|claude)\b/i,
+    reason: "Mass-killing active agent host processes is blocked.",
+  },
+  {
+    re: /\b(?:cat|type|Get-Content|head|tail)\b[^\n]*(?:^|[\s"'\\/])\.env(?:\.(?!example\b|sample\b|template\b)[^\s"'`]+)?(?:$|[\s"'`])/i,
+    reason: "Reading .env secrets via shell command is blocked.",
+  },
+];
+
+export function normRelPath(filePath, repoRoot) {
+  if (!filePath || typeof filePath !== "string") return "";
+  const cleaned = filePath.trim().replace(/^["']|["']$/g, "");
+  const abs = path.isAbsolute(cleaned) ? path.resolve(cleaned) : path.resolve(repoRoot, cleaned);
+  const rel = path.relative(repoRoot, abs).replace(/\\/g, "/");
+  return rel;
+}
+
+export function isSensitivePath(filePath) {
+  if (!filePath || typeof filePath !== "string") return false;
+  const cleaned = filePath.trim().replace(/^["']|["']$/g, "");
+  return SENSITIVE_PATH_PATTERNS.some((re) => re.test(cleaned));
+}
+
+export function checkCommandSafety(commandLine) {
+  if (!commandLine || typeof commandLine !== "string") return { allow: true };
+  for (const rule of DANGEROUS_CMD_PATTERNS) {
+    if (rule.re.test(commandLine)) {
+      return { allow: false, reason: `SAFETY GUARD BLOCKED: ${rule.reason}` };
+    }
+  }
+  return { allow: true };
+}
+
+export function loadGoldenLocks(repoRoot) {
+  const lockPath = path.join(repoRoot, "docs", "accepted-locks.json");
+  if (!fs.existsSync(lockPath)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+    return Array.isArray(parsed.locks) ? parsed.locks : [];
+  } catch {
+    return [];
+  }
+}
+
+export function matchGoldenLock(targetPath, repoRoot) {
+  const locks = loadGoldenLocks(repoRoot);
+  if (locks.length === 0) return null;
+  const rel = normRelPath(targetPath, repoRoot).toLowerCase();
+  if (!rel || rel.startsWith("..")) return null;
+  for (const lock of locks) {
+    const lockRel = String(lock.path || "").replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+    if (!lockRel) continue;
+    if (rel === lockRel || (lockRel.endsWith("/") && rel.startsWith(lockRel))) {
+      return lock;
+    }
+  }
+  return null;
+}
+
+export function readPinboard(repoRoot) {
+  const pinPath = path.join(repoRoot, "tasks", "pinboard.md");
+  if (!fs.existsSync(pinPath)) return "";
+  try {
+    const raw = fs.readFileSync(pinPath, "utf8").trim();
+    if (!raw) return "";
+    // Cap injection at 4000 chars so pinboard stays crisp and fast
+    return raw.length > 4000 ? raw.slice(0, 4000) + "\n...(truncated; keep tasks/pinboard.md <= 80 lines)" : raw;
+  } catch {
+    return "";
+  }
+}
+
+export function getShortGitStatus(repoRoot) {
+  try {
+    const out = execFileSync("git", ["status", "--short"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      timeout: 2500,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    if (!out) return "(clean worktree)";
+    const lines = out.split(/\r?\n/);
+    return lines.length > 15 ? lines.slice(0, 15).join("\n") + `\n...(+${lines.length - 15} more)` : out;
+  } catch {
+    return "";
+  }
+}
+
+export function getModifiedTrackedFiles(repoRoot) {
+  try {
+    const out = execFileSync("git", ["diff", "--name-only", "--diff-filter=ACMR"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      timeout: 2500,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    if (!out) return [];
+    return out.split(/\r?\n/).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export function detectNewCompaction(transcriptPath, artifactDir) {
+  if (!transcriptPath || !artifactDir || !fs.existsSync(transcriptPath)) {
+    return { compacted: false, count: 0 };
+  }
+  const statePath = path.join(artifactDir, "scratch", "yokhan_compaction_state.json");
+  let prev = { size: 0, checkpoints: 0 };
+  if (fs.existsSync(statePath)) {
+    try {
+      prev = JSON.parse(fs.readFileSync(statePath, "utf8"));
+    } catch {
+      prev = { size: 0, checkpoints: 0 };
+    }
+  }
+  let stat;
+  try {
+    stat = fs.statSync(transcriptPath);
+  } catch {
+    return { compacted: false, count: prev.checkpoints };
+  }
+  // Fast exit if transcript hasn't grown
+  if (stat.size === prev.size) {
+    return { compacted: false, count: prev.checkpoints };
+  }
+
+  let checkpoints = 0;
+  try {
+    const raw = fs.readFileSync(transcriptPath, "utf8");
+    const matches = raw.match(/"type"\s*:\s*"CHECKPOINT"/g);
+    checkpoints = matches ? matches.length : 0;
+  } catch {
+    return { compacted: false, count: prev.checkpoints };
+  }
+
+  try {
+    fs.mkdirSync(path.dirname(statePath), { recursive: true });
+    fs.writeFileSync(statePath, JSON.stringify({ size: stat.size, checkpoints }) + "\n", "utf8");
+  } catch {
+    // non-fatal
+  }
+
+  return {
+    compacted: checkpoints > prev.checkpoints,
+    count: checkpoints,
+  };
+}
+
+export function resolveRepoRoot(payload) {
+  const candidates = [];
+  if (payload?.cwd) candidates.push(payload.cwd);
+  if (Array.isArray(payload?.workspacePaths) && payload.workspacePaths[0]) {
+    candidates.push(payload.workspacePaths[0]);
+  }
+  candidates.push(process.cwd());
+
+  for (const start of candidates) {
+    let dir = path.resolve(start);
+    for (let i = 0; i < 8; i++) {
+      if (
+        fs.existsSync(path.join(dir, ".git")) ||
+        fs.existsSync(path.join(dir, "AGENTS.md")) ||
+        fs.existsSync(path.join(dir, "tasks", "pinboard.md"))
+      ) {
+        return dir;
+      }
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  return path.resolve(candidates[0] || process.cwd());
+}
+
+export function handleCoreEvent(payload) {
+  const eventName = String(payload?.hookEventName || "");
+  const repoRoot = resolveRepoRoot(payload);
+  const artifactDir = String(payload?.artifactDirectoryPath || "");
+
+  if (eventName === "SessionStart") {
+    const pinboard = readPinboard(repoRoot);
+    const gitStat = getShortGitStatus(repoRoot);
+    const parts = [];
+    if (pinboard) {
+      parts.push("ACTIVE PROJECT PINBOARD (`tasks/pinboard.md` — respect locked decisions and bans):\n" + pinboard);
+    }
+    if (gitStat && gitStat !== "(clean worktree)") {
+      parts.push("Current worktree changes (`git status --short` — preserve unrelated dirty work):\n" + gitStat);
+    }
+    if (parts.length === 0) return { action: "noop" };
+    return { action: "inject", message: parts.join("\n\n") };
+  }
+
+  if (eventName === "PreInvocation") {
+    const comp = detectNewCompaction(payload?.transcriptPath, artifactDir);
+    if (!comp.compacted) return { action: "noop" };
+    const pinboard = readPinboard(repoRoot);
+    const lines = [
+      `COMPACTION DETECTED (checkpoint #${comp.count}): Context was just compacted. Re-anchoring active project state:`,
+    ];
+    if (pinboard) {
+      lines.push(pinboard);
+    } else {
+      lines.push("(No `tasks/pinboard.md` found. If this is a multi-step session, pin key decisions and bans in `tasks/pinboard.md`.)");
+    }
+    if (comp.count >= 5) {
+      lines.push(
+        `CHAT HYGIENE NOTE: This conversation has reached ${comp.count} compactions. After finishing the current step, update \`tasks/pinboard.md\` and suggest continuing in a fresh chat to keep quality high and latency low.`
+      );
+    }
+    return { action: "inject", message: lines.join("\n\n") };
+  }
+
+  if (eventName === "PreToolUse") {
+    const toolCall = payload?.toolCall || {};
+    const toolName = String(toolCall.name || "").toLowerCase();
+    const args = toolCall.args || {};
+
+    // Shell command safety
+    if (["run_command", "bash", "shell", "exec_command", "functions.exec_command"].includes(toolName)) {
+      const cmd = String(args.CommandLine || args.commandLine || args.command || args.cmd || "");
+      const verdict = checkCommandSafety(cmd);
+      if (!verdict.allow) {
+        return { action: "deny", reason: verdict.reason };
+      }
+      return { action: "allow" };
+    }
+
+    // File read/write safety + Golden Lock (including Codex apply_patch multi-file patches)
+    if (["write_file", "edit_file", "write", "edit", "apply_patch", "read_file", "read"].includes(toolName)) {
+      const targetPaths = [];
+      const singlePath = String(args.Path || args.path || args.file_path || args.filePath || "").trim();
+      if (singlePath) targetPaths.push(singlePath);
+      if (toolName === "apply_patch") {
+        const patchText = String(args.patch || args.input || args.raw || "");
+        const patchMatches = patchText.matchAll(/^\*\*\*\s+(?:Update|Add|Delete)\s+File:\s+(.+)$/gm);
+        for (const m of patchMatches) {
+          if (m[1]?.trim()) targetPaths.push(m[1].trim());
+        }
+      }
+      const isWrite = ["write_file", "edit_file", "write", "edit", "apply_patch"].includes(toolName);
+      for (const filePath of targetPaths) {
+        if (isSensitivePath(filePath)) {
+          return {
+            action: "deny",
+            reason: `SAFETY GUARD BLOCKED: Access to sensitive secret/credential path "${filePath}" is denied.`,
+          };
+        }
+        if (isWrite) {
+          const lock = matchGoldenLock(filePath, repoRoot);
+          if (lock) {
+            return {
+              action: "ask",
+              reason:
+                `GOLDEN LOCK PROTECTION: "${lock.path}" is marked as an accepted artifact` +
+                (lock.reason ? ` (${lock.reason})` : "") +
+                ". Confirm that the user explicitly asked to modify it.",
+            };
+          }
+        }
+      }
+      return { action: "allow" };
+    }
+
+    return { action: "allow" };
+  }
+
+  if (eventName === "Stop") {
+    const reason = String(payload?.terminationReason || "");
+    const continuationActive = Boolean(payload?.continuationActive);
+    if ((reason && reason !== "NO_TOOL_CALL") || continuationActive) {
+      return { action: "noop" };
+    }
+
+    const modified = getModifiedTrackedFiles(repoRoot);
+    if (modified.length === 0) return { action: "noop" };
+
+    const textFailures = checkFilesTextPolicy(modified, repoRoot);
+    if (textFailures.length > 0) {
+      const details = textFailures
+        .map((f) => `- ${f.file}: ${f.errors.map((e) => e.message).join("; ")}`)
+        .join("\n");
+      return {
+        action: "continue",
+        reason: `TEXT POLICY GATE: Modified tracked file(s) violate UTF-8/LF policy:\n${details}\nFix encoding/line endings before finishing.`,
+      };
+    }
+
+    return { action: "noop" };
+  }
+
+  return { action: "noop" };
+}

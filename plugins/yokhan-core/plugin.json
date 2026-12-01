@@ -1,0 +1,12 @@
+{
+  "name": "yokhan-core",
+  "displayName": "Yokhan Core (Template v7)",
+  "version": "7.0.0",
+  "description": "Frontier-model-first engineering core: lean rules, safety guards, Golden Lock regression protection, compaction pinboard rehydration, and 9 high-signal workflows.",
+  "author": "Yokhan",
+  "suggestedPrompts": [
+    "Audit the current project state and update tasks/pinboard.md",
+    "Run an independent verification pass before closing this wave",
+    "Check drift and fleet health across active projects"
+  ]
+}

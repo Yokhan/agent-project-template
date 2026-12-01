@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "description": "Golden Locks: user-accepted files or directories protected by PreToolUse hook. Manage with: node scripts/tpl.mjs lock add <path> --reason \"...\"",
+  "locks": []
+}
