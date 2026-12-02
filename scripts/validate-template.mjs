@@ -92,6 +92,19 @@ for (const hf of hookFiles) {
   readJson(hf);
   check(!raw.includes("=>"), `Hook file ${hf} contains unsafe inline arrow function "=>" (breaks Windows cmd /c)`);
   check(!raw.includes("bash "), `Hook file ${hf} depends on "bash " (fails in Windows PowerShell)`);
+  // Verify every `node <script>` path actually resolves from the runtime's hook CWD
+  // Antigravity evaluates `.agents/hooks.json` and `plugins/*/hooks.json` relative to the file's directory;
+  // Claude Code (`.claude/settings.json`) and Codex CLI (`.codex/hooks.json`) evaluate relative to repo root.
+  const hookBaseDir = hf.endsWith("hooks.json") && !hf.startsWith(".codex/")
+    ? path.dirname(path.join(ROOT, hf))
+    : ROOT;
+  for (const m of raw.matchAll(/"command"\s*:\s*"node\s+([^"\s]+\.m?js)\b/g)) {
+    const resolved = path.resolve(hookBaseDir, m[1]);
+    check(
+      fs.existsSync(resolved),
+      `Hook file ${hf} references missing script "${m[1]}" (resolved to ${path.relative(ROOT, resolved)})`
+    );
+  }
 }
 
 // 4. Unified skills validation (.agents/skills/*)
