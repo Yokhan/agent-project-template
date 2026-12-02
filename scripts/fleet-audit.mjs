@@ -11,9 +11,11 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 
 const asJson = process.argv.includes("--json");
+const rootIdx = process.argv.indexOf("--root");
+const scanRoot = rootIdx >= 0 && process.argv[rootIdx + 1] ? path.resolve(process.argv[rootIdx + 1]) : "";
 const projectsDir = path.join(os.homedir(), ".gemini", "config", "projects");
 
-if (!fs.existsSync(projectsDir)) {
+if (!scanRoot && !fs.existsSync(projectsDir)) {
   console.log(`No Antigravity projects directory found at ${projectsDir}`);
   process.exit(0);
 }
@@ -42,12 +44,38 @@ function countGitDirty(dir) {
   }
 }
 
+function discoverTargets() {
+  if (scanRoot && fs.existsSync(scanRoot)) {
+    const out = [];
+    const walk = (d, depth) => {
+      if (depth > 3) return;
+      let ents;
+      try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+      const names = new Set(ents.map((e) => e.name));
+      if (depth > 0 && (names.has(".git") || names.has("AGENTS.md") || names.has(".template-manifest.json"))) {
+        out.push({ name: path.basename(d), root: d });
+        return;
+      }
+      for (const e of ents) {
+        if (!e.isDirectory() || ["node_modules", ".git", "dist", "build", "_vendor", "Archive"].includes(e.name)) continue;
+        walk(path.join(d, e.name), depth + 1);
+      }
+    };
+    walk(scanRoot, 0);
+    return out;
+  }
+  const out = [];
+  for (const f of fs.readdirSync(projectsDir).filter((x) => x.endsWith(".json"))) {
+    const p = JSON.parse(fs.readFileSync(path.join(projectsDir, f), "utf8"));
+    const root = extractRoot(p);
+    const name = p.name || f.replace(/\.json$/, "");
+    if (root && fs.existsSync(root)) out.push({ name, root });
+  }
+  return out;
+}
+
 const rows = [];
-for (const f of fs.readdirSync(projectsDir).filter((x) => x.endsWith(".json"))) {
-  const p = JSON.parse(fs.readFileSync(path.join(projectsDir, f), "utf8"));
-  const root = extractRoot(p);
-  const name = p.name || f.replace(/\.json$/, "");
-  if (!root || !fs.existsSync(root)) continue;
+for (const { name, root } of discoverTargets()) {
 
   let tplVer = "none";
   const mfPath = path.join(root, ".template-manifest.json");

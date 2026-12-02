@@ -9,8 +9,8 @@ const TEXT_EXTS = new Set([
 
 const SKIP_DIRS = new Set([".git", "node_modules", ".session-cache", "dist", "build", "coverage"]);
 
-// Replacement char (U+FFFD) and common UTF-8-as-Latin1/CP1251 mojibake byte pairs
-const MOJIBAKE_RE = /\uFFFD|\u00D0[\u0090-\u00BF]|\u00D1[\u0080-\u008F]|Р[\u0402-\u040F\u2018-\u2026]|С[\u0402-\u040F\u2018-\u2026]/;
+// Replacement char (U+FFFD) and UTF-8-as-Latin1/CP1251 mojibake without false-triggering valid Russian typography (e.g. "СССР…", "НДС—")
+const MOJIBAKE_RE = /\uFFFD|\u00D0[\u0090-\u00BF]|\u00D1[\u0080-\u008F]|Р[\u0402-\u040F\u0452-\u045F]|С[\u0402-\u040F\u0452-\u045F]|(?:[РС][\u2018-\u2026]){2}/;
 
 export function isTextFile(filePath) {
   const base = path.basename(filePath);

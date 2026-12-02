@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { checkFilesTextPolicy } from "./text-policy.mjs";
-import { evaluateLinkedProjectsForStop } from "./linked-projects-core.mjs";
+import { evaluateLinkedProjectsForStop, getChangedFiles } from "./linked-projects-core.mjs";
 
 const SENSITIVE_PATH_PATTERNS = [
   /(?:^|[\\/])\.env(?:\.(?!example$|sample$|template$).+)?$/i,
@@ -19,7 +19,7 @@ const DANGEROUS_CMD_PATTERNS = [
     reason: "Catastrophic recursive delete outside project scope is blocked.",
   },
   {
-    re: /\bRemove-Item\b[^\n]*-Recurse[^\n]*-Force[^\n]*(?:[A-Za-z]:\\(?:\s|$)|~(?:\s|$)|\.\.(?:\\|\/|\s|$))/i,
+    re: /\bRemove-Item\b(?:[^\n]*-Recurse[^\n]*-Force|[^\n]*-Force[^\n]*-Recurse)[^\n]*(?:[A-Za-z]:\\(?:\s|$)|~(?:\s|$)|\.\.(?:\\|\/|\s|$))/i,
     reason: "Catastrophic PowerShell recursive delete outside project scope is blocked.",
   },
   {
@@ -121,7 +121,7 @@ export function getShortGitStatus(repoRoot) {
 
 export function getModifiedTrackedFiles(repoRoot) {
   try {
-    const out = execFileSync("git", ["diff", "--name-only", "--diff-filter=ACMR"], {
+    const out = execFileSync("git", ["-c", "core.quotepath=false", "diff", "--name-only", "--diff-filter=ACMR"], {
       cwd: repoRoot,
       encoding: "utf8",
       timeout: 2500,
@@ -131,6 +131,83 @@ export function getModifiedTrackedFiles(repoRoot) {
     return out.split(/\r?\n/).filter(Boolean);
   } catch {
     return [];
+  }
+}
+
+function getSessionStatePath(artifactDir) {
+  return artifactDir ? path.join(artifactDir, "scratch", "yokhan_session_changes.json") : "";
+}
+
+function snapshotDirtyStats(repoRoot) {
+  const files = getChangedFiles(repoRoot);
+  const snap = {};
+  for (const rel of files) {
+    const abs = path.join(repoRoot, rel);
+    try {
+      const st = fs.statSync(abs);
+      if (st.isFile()) snap[rel] = `${Math.floor(st.mtimeMs)}:${st.size}`;
+    } catch {
+      snap[rel] = "missing";
+    }
+  }
+  return snap;
+}
+
+export function initSessionBaseline(repoRoot, artifactDir) {
+  const sp = getSessionStatePath(artifactDir);
+  if (!sp) return;
+  try {
+    const state = { baseline: snapshotDirtyStats(repoRoot), touched: [] };
+    fs.mkdirSync(path.dirname(sp), { recursive: true });
+    fs.writeFileSync(sp, JSON.stringify(state) + "\n", "utf8");
+  } catch {
+    // ignore
+  }
+}
+
+export function recordSessionTouchedFiles(repoRoot, artifactDir, targetPaths) {
+  const sp = getSessionStatePath(artifactDir);
+  if (!sp || !Array.isArray(targetPaths) || targetPaths.length === 0) return;
+  try {
+    let state = { baseline: null, touched: [] };
+    if (fs.existsSync(sp)) {
+      state = JSON.parse(fs.readFileSync(sp, "utf8"));
+    } else {
+      state.baseline = snapshotDirtyStats(repoRoot);
+    }
+    const set = new Set(Array.isArray(state.touched) ? state.touched : []);
+    for (const p of targetPaths) {
+      const rel = normRelPath(p, repoRoot);
+      if (rel && !rel.startsWith("..")) set.add(rel);
+    }
+    state.touched = [...set];
+    fs.mkdirSync(path.dirname(sp), { recursive: true });
+    fs.writeFileSync(sp, JSON.stringify(state) + "\n", "utf8");
+  } catch {
+    // ignore
+  }
+}
+
+export function getSessionChangedFiles(repoRoot, artifactDir) {
+  const sp = getSessionStatePath(artifactDir);
+  const current = snapshotDirtyStats(repoRoot);
+  if (!sp || !fs.existsSync(sp)) {
+    // No baseline recorded (e.g. direct Stop call / Claude / Codex without SessionStart) -> check current git changes
+    return Object.keys(current);
+  }
+  try {
+    const state = JSON.parse(fs.readFileSync(sp, "utf8"));
+    const baseline = state.baseline || {};
+    const changed = new Set();
+    for (const [rel, sig] of Object.entries(current)) {
+      if (baseline[rel] !== sig) changed.add(rel);
+    }
+    for (const rel of state.touched || []) {
+      if (rel && fs.existsSync(path.join(repoRoot, rel))) changed.add(rel);
+    }
+    return [...changed];
+  } catch {
+    return Object.keys(current);
   }
 }
 
@@ -212,6 +289,7 @@ export function handleCoreEvent(payload) {
   const artifactDir = String(payload?.artifactDirectoryPath || "");
 
   if (eventName === "SessionStart") {
+    initSessionBaseline(repoRoot, artifactDir);
     const pinboard = readPinboard(repoRoot);
     const gitStat = getShortGitStatus(repoRoot);
     const parts = [];
@@ -226,6 +304,15 @@ export function handleCoreEvent(payload) {
   }
 
   if (eventName === "PreInvocation") {
+    // Claude Code PreCompact always fires right before compaction (no Antigravity CHECKPOINT scan needed)
+    if (String(payload?.rawEventName || "") === "PreCompact") {
+      const pinboard = readPinboard(repoRoot);
+      if (!pinboard) return { action: "noop" };
+      return {
+        action: "inject",
+        message: "COMPACTION REHYDRATION: Preserve these active goals, decisions, and bans across compaction:\n\n" + pinboard,
+      };
+    }
     const comp = detectNewCompaction(payload?.transcriptPath, artifactDir);
     if (!comp.compacted) return { action: "noop" };
     const pinboard = readPinboard(repoRoot);
@@ -260,10 +347,10 @@ export function handleCoreEvent(payload) {
       return { action: "allow" };
     }
 
-    // File read/write safety + Golden Lock (including Codex apply_patch multi-file patches)
-    if (["write_file", "edit_file", "write", "edit", "apply_patch", "read_file", "read"].includes(toolName)) {
+    // File read/write safety + Golden Lock (including Codex apply_patch & Claude MultiEdit)
+    if (["write_file", "edit_file", "write", "edit", "multiedit", "apply_patch", "read_file", "read"].includes(toolName)) {
       const targetPaths = [];
-      const singlePath = String(args.Path || args.path || args.file_path || args.filePath || "").trim();
+      const singlePath = String(args.Path || args.path || args.file_path || args.filePath || args.TargetFile || args.targetFile || "").trim();
       if (singlePath) targetPaths.push(singlePath);
       if (toolName === "apply_patch") {
         const patchText = String(args.patch || args.input || args.raw || "");
@@ -272,7 +359,7 @@ export function handleCoreEvent(payload) {
           if (m[1]?.trim()) targetPaths.push(m[1].trim());
         }
       }
-      const isWrite = ["write_file", "edit_file", "write", "edit", "apply_patch"].includes(toolName);
+      const isWrite = ["write_file", "edit_file", "write", "edit", "multiedit", "apply_patch"].includes(toolName);
       for (const filePath of targetPaths) {
         if (isSensitivePath(filePath)) {
           return {
@@ -293,6 +380,9 @@ export function handleCoreEvent(payload) {
           }
         }
       }
+      if (isWrite && targetPaths.length > 0) {
+        recordSessionTouchedFiles(repoRoot, artifactDir, targetPaths);
+      }
       return { action: "allow" };
     }
 
@@ -306,22 +396,25 @@ export function handleCoreEvent(payload) {
       return { action: "noop" };
     }
 
-    const modified = getModifiedTrackedFiles(repoRoot);
-    if (modified.length > 0) {
-      const textFailures = checkFilesTextPolicy(modified, repoRoot);
-      if (textFailures.length > 0) {
-        const details = textFailures
-          .map((f) => `- ${f.file}: ${f.errors.map((e) => e.message).join("; ")}`)
-          .join("\n");
-        return {
-          action: "continue",
-          reason: `TEXT POLICY GATE: Modified tracked file(s) violate UTF-8/LF policy:\n${details}\nFix encoding/line endings before finishing.`,
-        };
-      }
+    // Only check files modified/created during THIS session (never false-block read-only subagents on pre-existing dirty repos)
+    const sessionChanged = getSessionChangedFiles(repoRoot, artifactDir);
+    if (sessionChanged.length === 0) {
+      return { action: "noop" };
+    }
+
+    const textFailures = checkFilesTextPolicy(sessionChanged, repoRoot);
+    if (textFailures.length > 0) {
+      const details = textFailures
+        .map((f) => `- ${f.file}: ${f.errors.map((e) => e.message).join("; ")}`)
+        .join("\n");
+      return {
+        action: "continue",
+        reason: `TEXT POLICY GATE: File(s) modified in this session violate UTF-8/LF policy:\n${details}\nFix encoding/line endings before finishing.`,
+      };
     }
 
     // Cross-project sync gate (0ms no-op if .agents/linked-projects.json is absent)
-    const linkVerdict = evaluateLinkedProjectsForStop(repoRoot, artifactDir);
+    const linkVerdict = evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChanged);
     if (linkVerdict.action !== "noop") {
       return linkVerdict;
     }

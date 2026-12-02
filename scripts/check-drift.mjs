@@ -42,9 +42,10 @@ if (fs.existsSync(lessonsPath)) {
   }
 }
 
-// 2. Native hooks presence
-if (!fs.existsSync(path.join(ROOT, ".agents", "hooks.json"))) {
-  warnings.push("No workspace .agents/hooks.json (OK only if global Antigravity plugin yokhan-core is enabled)");
+// 2. Native hooks presence (workspace .agents/hooks.json is optional/disabled when global yokhan-core plugin is installed)
+const hasGlobalCorePlugin = fs.existsSync(path.join(process.env.USERPROFILE || process.env.HOME || "", ".gemini", "config", "plugins", "yokhan-core", "hooks.json"));
+if (!hasGlobalCorePlugin && !fs.existsSync(path.join(ROOT, ".agents", "hooks.json"))) {
+  warnings.push("No workspace .agents/hooks.json and no global yokhan-core plugin found");
 }
 
 // 3. Text policy + secret scan (skip tasks/history/)

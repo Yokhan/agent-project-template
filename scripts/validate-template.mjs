@@ -47,6 +47,19 @@ for (const f of entryFiles) {
 }
 const uniqueVers = [...new Set(Object.values(versions))];
 check(uniqueVers.length === 1, `Version mismatch across entrypoints: ${JSON.stringify(versions)}`);
+const canonicalVer = uniqueVers[0] || "";
+if (canonicalVer) {
+  for (const sf of ["templates/project-starter/AGENTS.md", "templates/project-starter/GEMINI.md", "templates/project-starter/CLAUDE.md"]) {
+    if (fs.existsSync(path.join(ROOT, sf))) {
+      const m = read(sf).match(versionRe);
+      check(m && m[1] === canonicalVer, `Starter version mismatch in ${sf}: expected ${canonicalVer}, got ${m?.[1] || "missing"}`);
+    }
+  }
+  for (const pName of ["yokhan-core", "yokhan-visual-qa"]) {
+    const pj = readJson(`plugins/${pName}/plugin.json`);
+    if (pj) check(pj.version === canonicalVer, `Plugin version mismatch in plugins/${pName}/plugin.json: expected ${canonicalVer}, got ${pj.version}`);
+  }
+}
 
 // 2. Hot-memory size budgets (no bloat!)
 if (fs.existsSync(path.join(ROOT, "AGENTS.md"))) {

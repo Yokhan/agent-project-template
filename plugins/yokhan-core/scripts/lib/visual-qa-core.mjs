@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { resolveRepoRoot, getModifiedTrackedFiles } from "./hook-core.mjs";
+import { resolveRepoRoot, getSessionChangedFiles } from "./hook-core.mjs";
 
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 const UI_EXTS = new Set([".css", ".scss", ".tsx", ".jsx", ".vue", ".svelte", ".html"]);
@@ -65,17 +65,28 @@ export function saveQaState(artifactDir, state) {
 function listTopLevelImages(artifactDir) {
   const out = {};
   if (!artifactDir || !fs.existsSync(artifactDir)) return out;
-  for (const ent of fs.readdirSync(artifactDir, { withFileTypes: true })) {
-    if (!ent.isFile()) continue;
-    if (!IMAGE_EXTS.has(path.extname(ent.name).toLowerCase())) continue;
-    const full = path.join(artifactDir, ent.name);
-    try {
-      const st = fs.statSync(full);
-      out[normPath(full)] = { path: full, name: ent.name, mtimeMs: st.mtimeMs, size: st.size };
-    } catch {
-      // ignore
+  const skipSubdirs = new Set(["scratch", ".system_generated", "browser_sandbox"]);
+  function walk(dir, depth) {
+    if (depth > 2) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (!skipSubdirs.has(ent.name)) walk(full, depth + 1);
+        continue;
+      }
+      if (!ent.isFile()) continue;
+      if (!IMAGE_EXTS.has(path.extname(ent.name).toLowerCase())) continue;
+      try {
+        const st = fs.statSync(full);
+        out[normPath(full)] = { path: full, name: ent.name, mtimeMs: st.mtimeMs, size: st.size };
+      } catch {
+        // ignore
+      }
     }
   }
+  walk(artifactDir, 0);
   return out;
 }
 
@@ -249,7 +260,7 @@ export function handleVisualQaEvent(payload, options = {}) {
     const lower = name.toLowerCase();
     if (["run_command", "write_file", "edit_file"].includes(lower)) {
       const cmd = String(args.CommandLine || args.commandLine || "");
-      if (lower === "run_command" && /asset-qa-verdict\.mjs/i.test(cmd)) {
+      if (lower === "run_command" && /(?:asset-qa-verdict\.mjs|tpl\.mjs\s+asset-verdict)/i.test(cmd)) {
         return { action: "allow" };
       }
       const state = loadQaState(artifactDir);
@@ -377,10 +388,10 @@ export function handleVisualQaEvent(payload, options = {}) {
       }
     }
 
-    // Optional fast project DS check on Stop ONLY if UI files changed
+    // Optional fast project DS check on Stop ONLY if UI files changed in this session
     const cfg = loadVisualConfig(repoRoot);
     if (cfg?.dsCheckScript) {
-      const modified = getModifiedTrackedFiles(repoRoot);
+      const modified = getSessionChangedFiles(repoRoot, artifactDir);
       const uiChanged = modified.some((f) => UI_EXTS.has(path.extname(f).toLowerCase()));
       if (uiChanged) {
         const scriptPath = path.resolve(repoRoot, cfg.dsCheckScript);

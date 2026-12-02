@@ -33,7 +33,7 @@ function test(name, fn) {
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "apt-v7-test-"));
 
 try {
-  console.log("=== Running agent-project-template v7.1.1 Test Suite ===");
+  console.log("=== Running agent-project-template v7.1.2 Test Suite ===");
 
   // 1. Setup project bootstrap smoke
   const projDir = path.join(tmpBase, "demo-app");
@@ -501,6 +501,53 @@ try {
       { runtime: "antigravity", mode: "core" }
     );
     assert.deepEqual(adv2, {});
+  });
+
+  // 15. Regression tests: SessionStart baseline avoids false Stop blocks on pre-existing dirty repos, Russian typography no false mojibake, Claude PreCompact without artifactDir
+  test("Stop ignores pre-existing dirty files when session touched nothing; Russian typography passes; Claude PreCompact works without artifactDir", () => {
+    const dirtyRepo = path.join(tmpBase, "dirty-baseline-repo");
+    const artSession = path.join(tmpBase, "artifacts-session-clean");
+    fs.mkdirSync(artSession, { recursive: true });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), dirtyRepo, "--name", "DirtyBaseline"], { stdio: "pipe" });
+    execFileSync("git", ["init", "-q"], { cwd: dirtyRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dirtyRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: dirtyRepo, stdio: "pipe" });
+    fs.mkdirSync(path.join(dirtyRepo, "assets"), { recursive: true });
+    fs.writeFileSync(path.join(dirtyRepo, "assets", "old.txt"), "clean\n", "utf8");
+    fs.writeFileSync(
+      path.join(dirtyRepo, ".agents", "linked-projects.json"),
+      JSON.stringify({ schemaVersion: 1, links: [{ name: "sib", repo: ".", watch: ["assets/"], note: "check" }] }, null, 2) + "\n",
+      "utf8"
+    );
+    execFileSync("git", ["add", "."], { cwd: dirtyRepo, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: dirtyRepo, stdio: "pipe" });
+
+    // Pre-existing dirty BOM file + dirty watched asset BEFORE SessionStart
+    fs.writeFileSync(path.join(dirtyRepo, "assets", "old.txt"), "\uFEFFdirty-before-session\r\nline2\n", "utf8");
+
+    // Start session (snapshots baseline) -> read-only subagent touches nothing -> Stop MUST NOT block!
+    executeHook({ hookEventName: "SessionStart", cwd: dirtyRepo, artifactDirectoryPath: artSession }, { runtime: "antigravity", mode: "core" });
+    const stopReadOnly = executeHook(
+      { hookEventName: "Stop", cwd: dirtyRepo, artifactDirectoryPath: artSession, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.deepEqual(stopReadOnly, {}, "Read-only session must not be blocked by pre-existing dirty repo files");
+
+    // Valid Russian typography ("СССР…", "НДС—", "МТС—") must NOT trigger mojibake false positive
+    const ruFile = path.join(dirtyRepo, "docs", "ru-copy.md");
+    fs.mkdirSync(path.dirname(ruFile), { recursive: true });
+    fs.writeFileSync(ruFile, "# Тест\nИстория СССР… и ставка НДС—20% и МТС—связь.\n", "utf8");
+    executeHook({ hookEventName: "PreToolUse", cwd: dirtyRepo, artifactDirectoryPath: artSession, toolCall: { name: "write_file", args: { Path: ruFile } } }, { runtime: "antigravity", mode: "core" });
+    const stopRu = executeHook(
+      { hookEventName: "Stop", cwd: dirtyRepo, artifactDirectoryPath: artSession, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.deepEqual(stopRu, {}, "Valid Russian typography must not trigger mojibake gate");
+
+    // Claude PreCompact with empty artifactDir still injects pinboard
+    const claudePre = executeHook({ hook_event_name: "PreCompact", cwd: dirtyRepo }, { runtime: "claude", mode: "core" });
+    assert.equal(claudePre.hookSpecificOutput?.hookEventName, "PreCompact");
+    assert.ok(claudePre.hookSpecificOutput?.additionalContext?.includes("COMPACTION REHYDRATION"));
   });
 
   console.log(`\n=== Summary: ${passed} passed ===`);

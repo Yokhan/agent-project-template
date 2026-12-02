@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -26,7 +27,7 @@ export function loadLinkedProjectsConfig(repoRoot) {
 
 export function getChangedFiles(repoRoot) {
   try {
-    const out = execFileSync("git", ["status", "--porcelain", "-uall"], {
+    const out = execFileSync("git", ["-c", "core.quotepath=false", "status", "--porcelain", "-uall"], {
       cwd: repoRoot,
       encoding: "utf8",
       timeout: 2500,
@@ -77,6 +78,15 @@ export function matchesWatch(relFile, watchPatterns) {
     }
     if (pat.endsWith("/")) {
       if (lower.startsWith(pat) || lower.includes(`/${pat}`)) return true;
+      continue;
+    }
+    if (pat.includes("*")) {
+      const reStr = "^" + pat
+        .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/\*\*/g, "___GLOBSTAR___")
+        .replace(/\*/g, "[^/]*")
+        .replace(/___GLOBSTAR___/g, ".*") + "$";
+      if (new RegExp(reStr).test(lower)) return true;
       continue;
     }
     if (lower === pat || lower.startsWith(`${pat}/`)) return true;
@@ -225,27 +235,37 @@ export function evaluateLinkedProjects(repoRoot, { changedFiles = null, runScrip
       ? changed.filter((f) => matchesWatch(f, link.watch))
       : [];
 
-    // 1. Deterministic mirror checks (always check if mirrors exist; in Stop mode check whenever any watched/mirrored file changed or mirrors exist)
+    // 1. Deterministic mirror checks (in Stop mode when changedFiles is given, only check if watched/mirrored files changed)
     let hasDeterministicRule = false;
     if (Array.isArray(link.mirrors) && link.mirrors.length > 0) {
       hasDeterministicRule = true;
-      for (const m of link.mirrors) {
-        const drifts = compareMirror(repoRoot, targetRepoRoot, m);
-        for (const d of drifts) {
-          mirrorDrifts.push({ linkName, repo: repoRel, ...d });
-          errors.push(
-            `Mirror drift [${linkName} -> ${repoRel}]: "${d.source}" -> "${d.target}" (${d.type})`
-          );
+      const mirrorWatch = [
+        ...(Array.isArray(link.watch) ? link.watch : []),
+        ...link.mirrors.map((m) => String(m.source || "")).filter(Boolean),
+      ];
+      const shouldCheckMirrors = changed === null || changed.some((f) => matchesWatch(f, mirrorWatch));
+      if (shouldCheckMirrors) {
+        for (const m of link.mirrors) {
+          const drifts = compareMirror(repoRoot, targetRepoRoot, m);
+          for (const d of drifts) {
+            mirrorDrifts.push({ linkName, repo: repoRel, ...d });
+            errors.push(
+              `Mirror drift [${linkName} -> ${repoRel}]: "${d.source}" -> "${d.target}" (${d.type})`
+            );
+          }
         }
       }
     }
 
-    // 2. Reference checks
+    // 2. Reference checks (in Stop mode, run when watched files changed)
     if (Array.isArray(link.references) && link.references.length > 0) {
       hasDeterministicRule = true;
-      const brokenRefs = checkReferenceFiles(repoRoot, targetRepoRoot, link.references);
-      for (const br of brokenRefs) {
-        errors.push(`Broken reference [${linkName} -> ${repoRel}]: ${br.targetFile} (${br.reason})`);
+      const shouldCheckRefs = changed === null || matchedChanged.length > 0;
+      if (shouldCheckRefs) {
+        const brokenRefs = checkReferenceFiles(repoRoot, targetRepoRoot, link.references);
+        for (const br of brokenRefs) {
+          errors.push(`Broken reference [${linkName} -> ${repoRel}]: ${br.targetFile} (${br.reason})`);
+        }
       }
     }
 
@@ -303,12 +323,12 @@ export function syncLinkedMirrors(repoRoot, { dryRun = false } = {}) {
   return { synced, errors: res.errors.filter((e) => e.includes("missing-source")), warnings: res.warnings };
 }
 
-export function evaluateLinkedProjectsForStop(repoRoot, artifactDir) {
+export function evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChangedFiles = null) {
   const cfg = loadLinkedProjectsConfig(repoRoot);
   if (!cfg || cfg.links.length === 0) {
     return { action: "noop" };
   }
-  const changed = getChangedFiles(repoRoot);
+  const changed = Array.isArray(sessionChangedFiles) ? sessionChangedFiles : getChangedFiles(repoRoot);
   if (changed.length === 0) {
     return { action: "noop" };
   }
@@ -342,11 +362,12 @@ export function evaluateLinkedProjectsForStop(repoRoot, artifactDir) {
       .digest("hex")
       .slice(0, 16);
 
-    const statePath = artifactDir
-      ? path.join(artifactDir, "scratch", "yokhan_linked_projects_ack.json")
-      : "";
+    const stateDir = artifactDir
+      ? path.join(artifactDir, "scratch")
+      : path.join(os.tmpdir(), "yokhan-hooks", crypto.createHash("sha256").update(path.resolve(repoRoot).toLowerCase()).digest("hex").slice(0, 12));
+    const statePath = path.join(stateDir, "yokhan_linked_projects_ack.json");
 
-    if (statePath && fs.existsSync(statePath)) {
+    if (fs.existsSync(statePath)) {
       try {
         const prev = JSON.parse(fs.readFileSync(statePath, "utf8"));
         if (prev.lastFingerprint === fingerprint) {
@@ -357,14 +378,12 @@ export function evaluateLinkedProjectsForStop(repoRoot, artifactDir) {
       }
     }
 
-    if (statePath) {
-      fs.mkdirSync(path.dirname(statePath), { recursive: true });
-      fs.writeFileSync(
-        statePath,
-        JSON.stringify({ lastFingerprint: fingerprint, promptedAt: new Date().toISOString() }, null, 2) + "\n",
-        "utf8"
-      );
-    }
+    fs.mkdirSync(path.dirname(statePath), { recursive: true });
+    fs.writeFileSync(
+      statePath,
+      JSON.stringify({ lastFingerprint: fingerprint, promptedAt: new Date().toISOString() }, null, 2) + "\n",
+      "utf8"
+    );
 
     const lines = res.advisoryMatches.map((m) => {
       const filesPreview = m.matchedFiles.join(", ") + (m.totalMatched > m.matchedFiles.length ? ` (+${m.totalMatched - m.matchedFiles.length} more)` : "");

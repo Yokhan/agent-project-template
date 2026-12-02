@@ -3,6 +3,7 @@
  * Unified v7.0.0 CLI for agent-project-template (100% Node.js, zero bash dependency).
  * Usage: node scripts/tpl.mjs <command> [args...]
  */
+import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -10,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const COMMANDS = {
+const ALL_COMMANDS = {
   validate: "validate-template.mjs",
   drift: "check-drift.mjs",
   links: "check-linked-projects.mjs",
@@ -25,11 +26,15 @@ const COMMANDS = {
   "asset-verdict": "asset-qa-verdict.mjs",
 };
 
+const COMMANDS = Object.fromEntries(
+  Object.entries(ALL_COMMANDS).filter(([, script]) => fs.existsSync(path.join(__dirname, script)))
+);
+
 const [cmd, ...rest] = process.argv.slice(2);
 if (!cmd || cmd === "help" || cmd === "--help" || !COMMANDS[cmd]) {
-  console.log("agent-project-template v7.0.0 CLI (Node.js native)");
+  console.log("agent-project-template v7.1.2 CLI (Node.js native)");
   console.log("Usage: node scripts/tpl.mjs <command> [args]\n");
-  console.log("Commands:");
+  console.log("Available commands:");
   for (const [k, v] of Object.entries(COMMANDS)) {
     console.log(`  ${k.padEnd(18)} -> scripts/${v}`);
   }

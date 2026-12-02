@@ -1,17 +1,18 @@
 {
   "yokhan-core": {
-    "enabled": true,
+    "enabled": false,
+    "_note": "Disabled by default in workspace when global Antigravity plugin yokhan-core is installed (prevents double-firing hooks). Set enabled: true only on machines without the global yokhan-core plugin.",
     "SessionStart": [
       {
         "type": "command",
-        "command": "node ../scripts/run-hook.mjs --runtime antigravity --mode core",
+        "command": "node scripts/run-hook.mjs --runtime antigravity --mode core",
         "timeout": 20
       }
     ],
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node ../scripts/run-hook.mjs --runtime antigravity --mode core",
+        "command": "node scripts/run-hook.mjs --runtime antigravity --mode core",
         "timeout": 20
       }
     ],
@@ -21,7 +22,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ../scripts/run-hook.mjs --runtime antigravity --mode core",
+            "command": "node scripts/run-hook.mjs --runtime antigravity --mode core",
             "timeout": 20
           }
         ]
@@ -30,7 +31,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "node ../scripts/run-hook.mjs --runtime antigravity --mode core",
+        "command": "node scripts/run-hook.mjs --runtime antigravity --mode core",
         "timeout": 20
       }
     ]
