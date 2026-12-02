@@ -15,7 +15,7 @@ Product, UX, UI, architecture, runtime, security, and tests are **one connected 
 
 ## Phase 1 — Whole-System Grounding & Live Probe (Pass 1)
 
-1. **Read the source of truth:** inspect `PROJECT_SPEC.md` (or equivalent spec), `tasks/pinboard.md`, `tasks/current.md`, `docs/accepted-locks.json` (Golden Locks — `DO NOT MODIFY`), and the core app/UI/test files.
+1. **Read the source of truth (parallelize discovery when large):** inspect `PROJECT_SPEC.md` (or equivalent spec), `tasks/pinboard.md`, `tasks/current.md`, `docs/accepted-locks.json` (Golden Locks — `DO NOT MODIFY`), and the core app/UI/test files. On medium/large repos, fan out Phase 1 fact-gathering in parallel in one turn (e.g., `research` subagents for codebase/test scan + `browser` subagent for `1440x900`/`390x844` live walkthrough), while keeping holistic synthesis in the parent mind.
 2. **Verify real runtime — never stop at static file reading:**
    - Run existing tests and check whether they test real user outcomes or are shallow stubs.
    - Boot the live app/server/build when runnable and exercise real flows + obvious edge cases (API contracts, error handling, auth/tokens, state transitions).

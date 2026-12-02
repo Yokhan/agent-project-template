@@ -1,5 +1,5 @@
 # Agent Instructions
-<!-- Template Version: 7.1.0 -->
+<!-- Template Version: 7.1.1 -->
 
 Unified, frontier-model-first engineering rules for **Antigravity (Gemini)**, **Claude Code**, and **Codex CLI**.
 Load specialized skills from `.agents/skills/` only when relevant; keep routine work fast and free of ceremony.
@@ -26,9 +26,10 @@ Load specialized skills from `.agents/skills/` only when relevant; keep routine 
 - Keep `tasks/current.md` ≤100 lines (archive completed waves to `tasks/history/`).
 - After **5+ compactions** in one chat, update `tasks/pinboard.md` and suggest continuing in a fresh chat.
 
-## Delegation & Independent Verification
+## Delegation, Parallel Fan-Out & Independent Verification
 
-- Use fast/lightweight subagents (`flash` / fast tier) for read-only discovery, log analysis, test runs, browser walkthroughs, and **independent verification (`verifier` / `visual-critic`)**. Keep architecture decisions and final integration in the parent model.
+- **Parallel-first on multi-part work:** whenever a task spans **2+ independent modules, screens, files, or research/audit tracks** (wave implementation, multi-screen fixes, broad discovery + browser checks), launch **2–4 concurrent subagents (`invoke_subagent`) in a single turn** with strictly non-overlapping file scopes and clear acceptance criteria — do **not** grind through multi-file waves sequentially in the main thread. For 8+ repetitive independent items, use `run_workflow` parallel fan-out.
+- **Smart model tiering:** use fast/lightweight subagents (`flash` / fast tier) for read-only discovery, log analysis, test runs, browser walkthroughs, visual review, independent verification (`verifier` / `visual-critic`), and bounded routine edits; use `inherit` for complex multi-file coding lanes. Keep architecture decisions and final integration in the parent model.
 - For M+ features, UI/game wiring, or releases, never self-certify: verify the actual runtime (`Runtime Wiring Proof` — HUD/component visible and interactive in the built app, not only in code or Storybook).
 - Never leave subagents or background tasks hanging; check and settle them before ending a turn.
 - Respect local machine limits: do not run >1 heavy GPU/Blender/video-encode/compile job concurrently.

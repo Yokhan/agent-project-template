@@ -1,5 +1,5 @@
 # Claude Code Guide
-<!-- Template Version: 7.1.0 -->
+<!-- Template Version: 7.1.1 -->
 
 Symmetrical, lean entrypoint for Claude Code. Follows the exact same frontier-model-first invariants as `AGENTS.md` (read `AGENTS.md` as the primary contract).
 

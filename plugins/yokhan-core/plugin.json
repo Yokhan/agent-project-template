@@ -1,7 +1,7 @@
 {
   "name": "yokhan-core",
   "displayName": "Yokhan Core (Template v7)",
-  "version": "7.1.0",
+  "version": "7.1.1",
   "description": "Frontier-model-first engineering core: lean rules, safety guards, Golden Lock, cross-project sync Stop gate (.agents/linked-projects.json), compaction pinboard rehydration, and 10 high-signal workflows.",
   "author": "Yokhan",
   "suggestedPrompts": [
