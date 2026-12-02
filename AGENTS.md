@@ -1,5 +1,5 @@
 # Agent Instructions
-<!-- Template Version: 7.0.1 -->
+<!-- Template Version: 7.0.2 -->
 
 Unified, frontier-model-first engineering rules for **Antigravity (Gemini)**, **Claude Code**, and **Codex CLI**.
 Load specialized skills from `.agents/skills/` only when relevant; keep routine work fast and free of ceremony.
@@ -12,6 +12,7 @@ Load specialized skills from `.agents/skills/` only when relevant; keep routine 
 4. **Protect secrets and privacy.** Never read, print, commit, or upload `.env`, private keys, tokens, credentials, or private client/clinical data.
 5. **No silent architecture or tech-stack pivots.** Before changing rendering/tech stack (e.g., 2D to 3D, image asset to procedural code, web to desktop shell) or rewriting an unrelated screen, pause and ask the user with 2–3 concise options and a recommendation.
 6. **React structurally to critical feedback.** When the user rejects output ("weak", "barely changed", "off-reference"), identify the structural cause and make a decisive change — do not tweak parameters by 5%. After two failed local fixes on the same subsystem, stop and re-diagnose root cause before a third patch.
+7. **Fix the pattern, not just one symptom.** On non-trivial tasks, whenever you uncover a broken pattern (unwired UI, missing validation, DS violation, shallow test, fragile UI↔API seam), check whether the same pattern repeats across adjacent flows — fix it systemically if in scope, or proactively propose the systemic fix instead of patching one spot silently.
 
 ## Working Modes
 

@@ -8,7 +8,7 @@
           {
             "type": "command",
             "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual",
-            "timeout": 10
+            "timeout": 20
           }
         ]
       }
@@ -20,7 +20,7 @@
           {
             "type": "command",
             "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual",
-            "timeout": 10
+            "timeout": 20
           }
         ]
       }
@@ -29,14 +29,14 @@
       {
         "type": "command",
         "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual",
-        "timeout": 10
+        "timeout": 20
       }
     ],
     "Stop": [
       {
         "type": "command",
         "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual",
-        "timeout": 10
+        "timeout": 20
       }
     ]
   }

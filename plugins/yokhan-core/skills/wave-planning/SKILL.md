@@ -11,10 +11,12 @@ Use for product roadmaps, "final product & gap" reviews, high-level systemic imp
 - Start from the **agreed final product bar / reference standard** and the end user's outcome — never from an internal refactor list.
 - Give an **honest current-state gap check** (what genuinely works end-to-end, what is broken or at "2/10", and what systemic root causes block the final bar). Never invent fake readiness percentages from file/test counts.
 
-## 2. Systemic Audit-to-Waves Mode ("Up to 30-50 High-Level Improvements")
-When asked for a broad high-level audit or systemic upgrade plan:
+## 2. Systemic Audit-to-Waves Mode ("Up to 30-100 High-Level Improvements")
+When asked for a broad critical audit or systemic upgrade plan:
+- For a full one-shot two-pass audit + separate plan (`docs/audit-report.md` + `docs/fix-plan.md`), load **`deep-product-audit`** — run Pass 1 (whole-system grounding + live probe) and Pass 2 (cross-cutting pattern hunting built on Pass 1) in one holistic mind before drafting waves.
 - Group proposals by **root architectural, UX, visual, or business levers** — reject 5% cosmetic tweaks, hardcoded patches, and over-engineered ceremony.
 - Explicitly separate **High-Leverage / Do Next (Wave 1)**, **Later Waves**, and **Cut / Redundant** so the user sees what NOT to waste effort on.
+- When executing approved waves autonomously to completion, close the final wave with real runtime/browser evidence (`1440x900` + `390x844` for web UI) and an **`independent-verifier`** pass on fresh context.
 
 ## 3. End-to-End Journey Waves & Independent Releases
 - **One wave = one usable, verifiable upgrade of the product** derived from a complete user journey (`entry -> primary action -> external redirect/payment/auth/lobby return -> repeat use`), including `Loading`, `Error`, `Empty`, and `Mobile (390x844)` states — never isolated disconnected screens.

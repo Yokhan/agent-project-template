@@ -1,5 +1,5 @@
 # {{PROJECT_NAME}} — Antigravity Guide
-<!-- Template Version: 7.0.1 -->
+<!-- Template Version: 7.0.2 -->
 
 Inherits `AGENTS.md` and the `yokhan-core` plugin.
 

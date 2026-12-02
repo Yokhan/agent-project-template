@@ -160,8 +160,9 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const raw = await readStdin();
   let parsed = {};
-  if (raw.trim()) {
-    try { parsed = JSON.parse(raw); } catch { parsed = {}; }
+  const cleaned = raw.replace(/^\uFEFF/, "").trim();
+  if (cleaned) {
+    try { parsed = JSON.parse(cleaned); } catch { parsed = {}; }
   }
   const out = executeHook(parsed, opts);
   process.stdout.write(JSON.stringify(out) + "\n");

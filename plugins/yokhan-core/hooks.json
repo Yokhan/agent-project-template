@@ -5,14 +5,14 @@
       {
         "type": "command",
         "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode core",
-        "timeout": 10
+        "timeout": 20
       }
     ],
     "PreInvocation": [
       {
         "type": "command",
         "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode core",
-        "timeout": 10
+        "timeout": 20
       }
     ],
     "PreToolUse": [
@@ -22,7 +22,7 @@
           {
             "type": "command",
             "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode core",
-            "timeout": 10
+            "timeout": 20
           }
         ]
       }
@@ -31,7 +31,7 @@
       {
         "type": "command",
         "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode core",
-        "timeout": 10
+        "timeout": 20
       }
     ]
   }

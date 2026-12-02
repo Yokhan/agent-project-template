@@ -33,7 +33,7 @@ function test(name, fn) {
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "apt-v7-test-"));
 
 try {
-  console.log("=== Running agent-project-template v7.0.0 Test Suite ===");
+  console.log("=== Running agent-project-template v7.0.2 Test Suite ===");
 
   // 1. Setup project bootstrap smoke
   const projDir = path.join(tmpBase, "demo-app");
@@ -235,16 +235,188 @@ try {
   });
 
   // 8. Real CLI hook latency check
-  test("run-hook.mjs CLI roundtrip executes in <250ms on Windows", () => {
+  test("run-hook.mjs CLI roundtrip executes in <500ms on Windows", () => {
     const t0 = performance.now();
     const out = execFileSync(process.execPath, [path.join(ROOT, "scripts", "run-hook.mjs"), "--runtime", "antigravity", "--mode", "core"], {
-      input: JSON.stringify({ hookEventName: "PreToolUse", cwd: projDir, toolCall: { name: "run_command", args: { CommandLine: "git status" } } }),
+      input: "\uFEFF" + JSON.stringify({ hookEventName: "PreToolUse", cwd: projDir, toolCall: { name: "run_command", args: { CommandLine: "git status" } } }),
       encoding: "utf8",
     });
     const ms = Math.round(performance.now() - t0);
     assert.equal(JSON.parse(out).decision, "allow");
     assert.ok(ms < 500, `Hook CLI too slow: ${ms}ms`);
     console.log(`        (measured hook CLI latency: ${ms}ms)`);
+  });
+
+  // 9. Negative test: Stop hook blocks UTF-8 BOM / mixed CRLF on modified tracked files
+  test("Stop core gate blocks modified tracked file with UTF-8 BOM or mixed CRLF/LF", () => {
+    const gitProj = path.join(tmpBase, "git-stop-app");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), gitProj, "--name", "GitStopApp", "--visual"], { stdio: "pipe" });
+    execFileSync("git", ["init", "-q"], { cwd: gitProj, stdio: "pipe" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: gitProj, stdio: "pipe" });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: gitProj, stdio: "pipe" });
+    const appFile = path.join(gitProj, "src", "app.js");
+    fs.mkdirSync(path.dirname(appFile), { recursive: true });
+    fs.writeFileSync(appFile, "export const x = 1;\n", "utf8");
+    execFileSync("git", ["add", "."], { cwd: gitProj, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: gitProj, stdio: "pipe" });
+
+    // Introduce UTF-8 BOM + mixed CRLF/LF
+    fs.writeFileSync(appFile, "\uFEFFexport const x = 1;\r\nexport const y = 2;\n", "utf8");
+    const blocked = executeHook(
+      { hookEventName: "Stop", cwd: gitProj, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.equal(blocked.decision, "continue");
+    assert.ok(blocked.reason.includes("TEXT POLICY GATE"));
+
+    // Fix back to clean UTF-8 LF -> Stop passes
+    fs.writeFileSync(appFile, "export const x = 1;\nexport const y = 2;\n", "utf8");
+    const ok = executeHook(
+      { hookEventName: "Stop", cwd: gitProj, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.deepEqual(ok, {});
+  });
+
+  // 10. Negative test: Stop visual dsCheckScript gate blocks when UI file changes and DS script fails
+  test("Stop visual gate blocks when modified UI file fails configured dsCheckScript", () => {
+    const dsProj = path.join(tmpBase, "ds-stop-app");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), dsProj, "--name", "DsStopApp", "--visual"], { stdio: "pipe" });
+    execFileSync("git", ["init", "-q"], { cwd: dsProj, stdio: "pipe" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dsProj, stdio: "pipe" });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: dsProj, stdio: "pipe" });
+    const cssFile = path.join(dsProj, "src", "style.css");
+    const dsScript = path.join(dsProj, "scripts", "check-ds.mjs");
+    fs.mkdirSync(path.dirname(cssFile), { recursive: true });
+    fs.mkdirSync(path.dirname(dsScript), { recursive: true });
+    fs.writeFileSync(cssFile, "body { color: var(--text-main); }\n", "utf8");
+    fs.writeFileSync(dsScript, 'import fs from "node:fs"; if (fs.readFileSync("src/style.css","utf8").includes("#ff00aa")) { console.error("RAW HEX #ff00aa"); process.exit(1); }\n', "utf8");
+    fs.writeFileSync(path.join(dsProj, ".agents", "visual-qa.json"), JSON.stringify({ enabled: true, dsCheckScript: "scripts/check-ds.mjs" }, null, 2) + "\n", "utf8");
+    execFileSync("git", ["add", "."], { cwd: dsProj, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: dsProj, stdio: "pipe" });
+
+    // Modify CSS with off-DS raw hex -> Stop visual gate blocks
+    fs.writeFileSync(cssFile, "body { color: #ff00aa; }\n", "utf8");
+    const blocked = executeHook(
+      { hookEventName: "Stop", cwd: dsProj, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.equal(blocked.decision, "continue");
+    assert.ok(blocked.reason.includes("DESIGN-SYSTEM GATE FAILED"));
+
+    // Fix CSS back to token -> Stop visual gate allows
+    fs.writeFileSync(cssFile, "body { color: var(--brand-primary); }\n", "utf8");
+    const ok = executeHook(
+      { hookEventName: "Stop", cwd: dsProj, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.deepEqual(ok, {});
+  });
+
+  // 11. Negative test: asset-qa-verdict refuses PASS without read_file; FAIL & ESCALATE_USER block shipping
+  test("asset-qa-verdict refuses PASS before read_file and FAIL/ESCALATE_USER block shipping", () => {
+    const artDir = path.join(tmpBase, "artifacts-vis-neg");
+    fs.mkdirSync(artDir, { recursive: true });
+    const stateFile = path.join(artDir, "scratch", "yokhan_visual_qa_state.json");
+
+    const validPrompt = JSON.stringify({ schema: "demo.art.v1", art_style_lock: { style_id: "painterly" }, subject: "hero banner" });
+    const allowGen = executeHook(
+      { hookEventName: "PreToolUse", cwd: projDir, artifactDirectoryPath: artDir, toolCall: { name: "generate_image", args: { Prompt: validPrompt } } },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.equal(allowGen.decision, "allow");
+    const imgPath = path.join(artDir, "banner_neg_999.png");
+    fs.writeFileSync(imgPath, Buffer.from([137, 80, 78, 71]));
+    // Trigger syncNewImages
+    executeHook(
+      { hookEventName: "PreInvocation", cwd: projDir, artifactDirectoryPath: artDir },
+      { runtime: "antigravity", mode: "visual" }
+    );
+
+    // Attempt PASS before read_file -> must exit with code 2 (REFUSED)
+    let passStatus = 0;
+    try {
+      execFileSync(process.execPath, [path.join(ROOT, "scripts", "asset-qa-verdict.mjs"), "--state", stateFile, "--file", imgPath, "--verdict", "PASS"], { stdio: "pipe" });
+    } catch (err) {
+      passStatus = err.status;
+    }
+    assert.equal(passStatus, 2, `Expected exit code 2 when PASS recorded before read_file, got ${passStatus}`);
+
+    // Inspect via read_file, then record FAIL -> shipping still DENIED
+    executeHook(
+      { hookEventName: "PostToolUse", cwd: projDir, artifactDirectoryPath: artDir, toolCall: { name: "read_file", args: { Path: imgPath } } },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "asset-qa-verdict.mjs"), "--state", stateFile, "--file", imgPath, "--verdict", "FAIL", "--defects", "white halo"], { stdio: "pipe" });
+    const denyOnFail = executeHook(
+      { hookEventName: "PreToolUse", cwd: projDir, artifactDirectoryPath: artDir, toolCall: { name: "run_command", args: { CommandLine: `Copy-Item "${imgPath}" public/banner.png` } } },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.equal(denyOnFail.decision, "deny");
+
+    // Record ESCALATE_USER -> shipping still DENIED, but Stop is allowed so agent can ask user
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "asset-qa-verdict.mjs"), "--state", stateFile, "--file", imgPath, "--verdict", "ESCALATE_USER", "--defects", "repeated proportion drift"], { stdio: "pipe" });
+    const denyOnEsc = executeHook(
+      { hookEventName: "PreToolUse", cwd: projDir, artifactDirectoryPath: artDir, toolCall: { name: "run_command", args: { CommandLine: `Copy-Item "${imgPath}" public/banner.png` } } },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.equal(denyOnEsc.decision, "deny");
+    const stopOnEsc = executeHook(
+      { hookEventName: "Stop", cwd: projDir, artifactDirectoryPath: artDir, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.deepEqual(stopOnEsc, {});
+  });
+
+  // 12. Negative test: sync-template conflict detection & target mismatch guards
+  test("sync-template detects local modification conflicts and blocks projectDir mismatch", () => {
+    const syncProj = path.join(tmpBase, "sync-conflict-app");
+    const otherProj = path.join(tmpBase, "sync-other-app");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), syncProj, "--name", "SyncConflictApp"], { stdio: "pipe" });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), otherProj, "--name", "SyncOtherApp"], { stdio: "pipe" });
+
+    // Modify template-managed file locally without updating manifest hash -> preview exits with code 2 and records conflict
+    fs.writeFileSync(path.join(syncProj, ".codex", "config.toml"), "# user local tweak\n", "utf8");
+    const planFile = path.join(tmpBase, "conflict.plan.json");
+    let previewStatus = 0;
+    try {
+      execFileSync(process.execPath, [path.join(ROOT, "scripts", "sync-template.mjs"), ROOT, syncProj, "--plan-file", planFile], { stdio: "pipe" });
+    } catch (err) {
+      previewStatus = err.status;
+    }
+    assert.equal(previewStatus, 2, `Expected conflict preview exit code 2, got ${previewStatus}`);
+    const plan = JSON.parse(fs.readFileSync(planFile, "utf8"));
+    assert.ok(plan.conflicts.some((c) => c.path === ".codex/config.toml"), "Expected conflict on .codex/config.toml");
+
+    // Applying a plan with unresolved conflicts MUST exit 2
+    let applyConflictStatus = 0;
+    try {
+      execFileSync(process.execPath, [path.join(ROOT, "scripts", "sync-template.mjs"), ROOT, syncProj, "--plan-file", planFile, "--apply"], { stdio: "pipe" });
+    } catch (err) {
+      applyConflictStatus = err.status;
+    }
+    assert.equal(applyConflictStatus, 2, `Expected apply conflict exit code 2, got ${applyConflictStatus}`);
+
+    // Applying a plan built for syncProj against otherProj MUST be refused (exit 1)
+    let mismatchStatus = 0;
+    try {
+      execFileSync(process.execPath, [path.join(ROOT, "scripts", "sync-template.mjs"), ROOT, otherProj, "--plan-file", planFile, "--apply"], { stdio: "pipe" });
+    } catch (err) {
+      mismatchStatus = err.status;
+    }
+    assert.equal(mismatchStatus, 1, `Expected projectDir mismatch exit code 1, got ${mismatchStatus}`);
+  });
+
+  // 13. CLI smoke tests + deep-product-audit bundled in yokhan-core
+  test("CLI tools smoke test (tpl, writing-library, fleet-audit) and deep-product-audit staged", () => {
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "tpl.mjs"), "--help"], { stdio: "pipe" });
+    const wlOut = execFileSync(process.execPath, [path.join(ROOT, "scripts", "writing-library.mjs"), "list"], { encoding: "utf8" });
+    assert.ok(wlOut.length > 0);
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "fleet-audit.mjs"), "--root", tmpBase], { stdio: "pipe" });
+
+    const tmpPlugins2 = path.join(tmpBase, "plugins-v702");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "install-plugins.mjs"), "--target-dir", tmpPlugins2], { stdio: "pipe" });
+    assert.ok(fs.existsSync(path.join(tmpPlugins2, "yokhan-core", "skills", "deep-product-audit", "SKILL.md")));
   });
 
   console.log(`\n=== Summary: ${passed} passed ===`);
