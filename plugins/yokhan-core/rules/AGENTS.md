@@ -1,5 +1,5 @@
 # Agent Instructions
-<!-- Template Version: 7.0.2 -->
+<!-- Template Version: 7.0.3 -->
 
 Unified, frontier-model-first engineering rules for **Antigravity (Gemini)**, **Claude Code**, and **Codex CLI**.
 Load specialized skills from `.agents/skills/` only when relevant; keep routine work fast and free of ceremony.
@@ -17,6 +17,7 @@ Load specialized skills from `.agents/skills/` only when relevant; keep routine 
 ## Working Modes
 
 - **Quick Task / Polish:** Act directly with zero planning ceremony. Automated safety, Golden Lock, encoding, and visual QA hooks still apply.
+- **Audit / Status vs Spec / Fix Plan:** When the user asks naturally (in Russian or English) for a critical project audit, honest status vs spec ("критический разбор", "что реально работает", "на какой волне"), or a systemic remediation plan ("план исправлений по волнам"), automatically load the `deep-product-audit` skill — never require the user to name the skill.
 - **Wave / Feature / Release:** Keep a compact plan, track active decisions/bans in `tasks/pinboard.md` (≤60 lines), execute in bounded steps, and run an **independent verifier** on fresh context before final sign-off.
 
 ## Context & Compaction Hygiene

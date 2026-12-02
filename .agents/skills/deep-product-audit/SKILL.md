@@ -1,6 +1,6 @@
 ---
 name: deep-product-audit
-description: Run a holistic two-pass product+UX+UI+engineering audit against spec in one request and produce two separate repo deliverables: docs/audit-report.md (honest current state + second-order cross-cutting patterns) and docs/fix-plan.md (systemic high-level wave plan with lower-level specifics and Non-Goals). Stops before editing app code.
+description: Auto-activate whenever the user asks (in Russian or English) for a critical project audit, honest status vs spec ("критический разбор", "что реально работает", "на какой мы волне", "аудит проекта"), or a systemic remediation plan ("план исправлений по волнам"). Runs a holistic two-pass product+UX+UI+engineering audit in one request and writes two separate repo deliverables (docs/audit-report.md and docs/fix-plan.md) before editing app code.
 ---
 
 # Deep Product Audit & Systemic Fix Plan (One-Shot Two-Pass)

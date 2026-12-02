@@ -33,7 +33,7 @@ function test(name, fn) {
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "apt-v7-test-"));
 
 try {
-  console.log("=== Running agent-project-template v7.0.2 Test Suite ===");
+  console.log("=== Running agent-project-template v7.0.3 Test Suite ===");
 
   // 1. Setup project bootstrap smoke
   const projDir = path.join(tmpBase, "demo-app");

@@ -1,12 +1,12 @@
 {
   "name": "yokhan-core",
   "displayName": "Yokhan Core (Template v7)",
-  "version": "7.0.2",
-  "description": "Frontier-model-first engineering core: lean rules, safety guards, Golden Lock regression protection, compaction pinboard rehydration, and 10 high-signal workflows including one-shot deep-product-audit.",
+  "version": "7.0.3",
+  "description": "Frontier-model-first engineering core: lean rules, safety guards, Golden Lock regression protection, compaction pinboard rehydration, and 10 high-signal workflows with automatic Russian/English trigger for deep-product-audit.",
   "author": "Yokhan",
   "suggestedPrompts": [
-    "Run deep-product-audit and produce docs/audit-report.md + docs/fix-plan.md",
-    "Run an independent verification pass before closing this wave",
-    "Check drift and fleet health across active projects"
+    "Сделай критический разбор проекта относительно спецификации и план исправлений по волнам",
+    "Проведи независимую приёмку перед закрытием волны",
+    "Проверь дрейф шаблона и состояние активных проектов"
   ]
 }
