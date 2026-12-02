@@ -78,17 +78,23 @@ const rows = [];
 for (const { name, root } of discoverTargets()) {
 
   let tplVer = "none";
+  let hubMode = "";
   const mfPath = path.join(root, ".template-manifest.json");
   if (fs.existsSync(mfPath)) {
     try {
       const mf = JSON.parse(fs.readFileSync(mfPath, "utf8"));
       tplVer = mf.template_version || mf.version || "?";
+      hubMode = mf.mode || "";
     } catch {
       tplVer = "err";
     }
   }
 
-  const hasAgyHooks = fs.existsSync(path.join(root, ".agents", "hooks.json"));
+  const hasGlobalHub = fs.existsSync(path.join(os.homedir(), ".yokhan-agent", "scripts", "run-hook.mjs")) ||
+    fs.existsSync(path.join(os.homedir(), ".gemini", "config", "plugins", "yokhan-core", "hooks.json"));
+  const hasAgyHooks = hubMode === "global-hub"
+    ? (hasGlobalHub ? "G" : "-")
+    : (fs.existsSync(path.join(root, ".agents", "hooks.json")) ? "L" : (hasGlobalHub ? "G" : "-"));
   const hasPinboard = fs.existsSync(path.join(root, "tasks", "pinboard.md"));
   const hasLocks = fs.existsSync(path.join(root, "docs", "accepted-locks.json"));
   const lessonsPath = path.join(root, "tasks", "lessons.md");
@@ -142,7 +148,7 @@ for (const r of rows.sort((a, b) => a.name.localeCompare(b.name))) {
   console.log(
     r.name.slice(0, 22).padEnd(23) +
     String(r.tplVer).padEnd(7) +
-    (r.hasAgyHooks ? "Y" : "-").padEnd(6) +
+    String(r.hasAgyHooks === true ? "Y" : r.hasAgyHooks === false ? "-" : r.hasAgyHooks).padEnd(6) +
     (r.hasPinboard ? "Y" : "-").padEnd(5) +
     (r.hasLocks ? "Y" : "-").padEnd(6) +
     String(r.lessonsCount).padEnd(5) +

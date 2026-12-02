@@ -21,6 +21,7 @@ const ALL_COMMANDS = {
   lock: "golden-lock.mjs",
   fleet: "fleet-audit.mjs",
   retro: "agy-retro.mjs",
+  "install-global": "install-global.mjs",
   "install-plugins": "install-plugins.mjs",
   "writing-library": "writing-library.mjs",
   "asset-verdict": "asset-qa-verdict.mjs",
@@ -32,7 +33,7 @@ const COMMANDS = Object.fromEntries(
 
 const [cmd, ...rest] = process.argv.slice(2);
 if (!cmd || cmd === "help" || cmd === "--help" || !COMMANDS[cmd]) {
-  console.log("agent-project-template v7.1.4 CLI (Node.js native)");
+  console.log("agent-project-template v7.2.0 CLI (Node.js native)");
   console.log("Usage: node scripts/tpl.mjs <command> [args]\n");
   console.log("Available commands:");
   for (const [k, v] of Object.entries(COMMANDS)) {

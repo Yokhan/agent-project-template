@@ -33,13 +33,13 @@ function test(name, fn) {
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "apt-v7-test-"));
 
 try {
-  console.log("=== Running agent-project-template v7.1.4 Test Suite ===");
+  console.log("=== Running agent-project-template v7.2.0 Test Suite ===");
 
-  // 1. Setup project bootstrap smoke
+  // 1. Setup project bootstrap smoke (--standalone mode)
   const projDir = path.join(tmpBase, "demo-app");
-  test("setup-project creates clean v7 project in <5s", () => {
+  test("setup-project --standalone creates clean v7 project in <5s", () => {
     const t0 = performance.now();
-    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), projDir, "--name", "DemoApp", "--visual", "--deploy"], { stdio: "pipe" });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), projDir, "--name", "DemoApp", "--visual", "--deploy", "--standalone"], { stdio: "pipe" });
     const ms = performance.now() - t0;
     assert.ok(ms < 5000, `setup took too long: ${ms}ms`);
     assert.ok(fs.existsSync(path.join(projDir, "AGENTS.md")));
@@ -372,8 +372,8 @@ try {
   test("sync-template detects local modification conflicts and blocks projectDir mismatch", () => {
     const syncProj = path.join(tmpBase, "sync-conflict-app");
     const otherProj = path.join(tmpBase, "sync-other-app");
-    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), syncProj, "--name", "SyncConflictApp"], { stdio: "pipe" });
-    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), otherProj, "--name", "SyncOtherApp"], { stdio: "pipe" });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), syncProj, "--name", "SyncConflictApp", "--standalone"], { stdio: "pipe" });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), otherProj, "--name", "SyncOtherApp", "--standalone"], { stdio: "pipe" });
 
     // Modify template-managed file locally without updating manifest hash -> preview exits with code 2 and records conflict
     fs.writeFileSync(path.join(syncProj, ".codex", "config.toml"), "# user local tweak\n", "utf8");
@@ -607,6 +607,54 @@ try {
     assert.equal(stopBlocked.decision, "continue");
     assert.ok(stopBlocked.reason.includes("new.js"));
     assert.ok(!stopBlocked.reason.includes("old.js"));
+  });
+
+  // 17. Zero-Copy Global Hub: setup-project default + install-global non-destructive merge + --rollback
+  test("Zero-Copy Global Hub setup, install-global (Antigravity+Claude+Codex preserving Orca/user rules), and --rollback", () => {
+    const zeroProj = path.join(tmpBase, "zero-copy-app");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), zeroProj, "--name", "ZeroCopyApp"], { stdio: "pipe" });
+    assert.ok(fs.existsSync(path.join(zeroProj, "AGENTS.md")));
+    assert.ok(fs.existsSync(path.join(zeroProj, "GEMINI.md")));
+    assert.ok(fs.existsSync(path.join(zeroProj, ".agents", "linked-projects.json")));
+    assert.ok(!fs.existsSync(path.join(zeroProj, "scripts", "run-hook.mjs")), "Default Zero-Copy project must not copy template scripts");
+    assert.ok(!fs.existsSync(path.join(zeroProj, ".agents", "hooks.json")), "Default Zero-Copy project must not copy workspace hooks.json");
+    const zMf = JSON.parse(fs.readFileSync(path.join(zeroProj, ".template-manifest.json"), "utf8"));
+    assert.equal(zMf.mode, "global-hub");
+
+    // Simulate user home with pre-existing Claude theme/plugin + Codex personal rules + Orca hook
+    const fakeHome = path.join(tmpBase, "fake-home");
+    fs.mkdirSync(path.join(fakeHome, ".claude", "skills", "user-custom-skill"), { recursive: true });
+    fs.mkdirSync(path.join(fakeHome, ".codex"), { recursive: true });
+    fs.writeFileSync(path.join(fakeHome, ".claude", "settings.json"), JSON.stringify({ theme: "dark", hooks: {} }, null, 2) + "\n", "utf8");
+    fs.writeFileSync(path.join(fakeHome, ".codex", "AGENTS.md"), "# My Personal Codex Rules\nKeep this untouched!\n", "utf8");
+    fs.writeFileSync(path.join(fakeHome, ".codex", "hooks.json"), JSON.stringify({
+      hooks: { SessionStart: [{ hooks: [{ type: "command", command: "C:/orca/codex-hook.cmd", timeout: 10 }] }] },
+    }, null, 2) + "\n", "utf8");
+
+    // Install Global Hub into fakeHome
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "install-global.mjs"), "--home", fakeHome, "--skip-tests"], { stdio: "pipe" });
+    assert.ok(fs.existsSync(path.join(fakeHome, ".yokhan-agent", "scripts", "run-hook.mjs")));
+    assert.ok(fs.existsSync(path.join(fakeHome, ".gemini", "config", "plugins", "yokhan-core", "hooks.json")));
+    assert.ok(fs.existsSync(path.join(fakeHome, ".claude", "skills", "deep-product-audit", "SKILL.md")));
+    assert.ok(fs.existsSync(path.join(fakeHome, ".claude", "skills", "user-custom-skill")), "User custom Claude skill preserved");
+    assert.ok(fs.existsSync(path.join(fakeHome, ".codex", "skills", "deep-product-audit", "SKILL.md")));
+
+    const claudeSet = JSON.parse(fs.readFileSync(path.join(fakeHome, ".claude", "settings.json"), "utf8"));
+    assert.equal(claudeSet.theme, "dark", "User Claude theme preserved");
+    assert.ok(JSON.stringify(claudeSet.hooks).includes(".yokhan-agent"), "Claude hooks point to Global Hub");
+
+    const codexAgents = fs.readFileSync(path.join(fakeHome, ".codex", "AGENTS.md"), "utf8");
+    assert.ok(codexAgents.includes("Keep this untouched!"), "Personal Codex rules preserved");
+    assert.ok(codexAgents.includes("YOKHAN-AGENT-HUB:START"), "Managed Hub block appended");
+
+    const codexHooks = JSON.parse(fs.readFileSync(path.join(fakeHome, ".codex", "hooks.json"), "utf8"));
+    assert.ok(JSON.stringify(codexHooks.hooks.SessionStart).includes("codex-hook.cmd"), "Existing Orca hook preserved");
+    assert.ok(JSON.stringify(codexHooks.hooks.SessionStart).includes(".yokhan-agent"), "Global Hub hook merged");
+
+    // Rollback restores exact pre-install files
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "install-global.mjs"), "--home", fakeHome, "--rollback"], { stdio: "pipe" });
+    assert.equal(fs.readFileSync(path.join(fakeHome, ".codex", "AGENTS.md"), "utf8"), "# My Personal Codex Rules\nKeep this untouched!\n");
+    assert.ok(!fs.existsSync(path.join(fakeHome, ".claude", "CLAUDE.md")), "Newly created CLAUDE.md removed on rollback");
   });
 
   console.log(`\n=== Summary: ${passed} passed ===`);

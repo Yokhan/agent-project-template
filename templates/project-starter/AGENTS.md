@@ -1,8 +1,8 @@
 # {{PROJECT_NAME}} — Agent Instructions
-<!-- Template Version: 7.1.4 -->
+<!-- Template Version: 7.2.0 -->
 
 Project-owned rules for **Antigravity (Gemini)**, **Claude Code**, and **Codex CLI**.
-Global invariants and core skills come from the `yokhan-core` plugin (or `.agents/skills/`).
+Global invariants, hooks, and shared skills come from the Global Hub (`~/.yokhan-agent` / `yokhan-core` plugin) — no template scripts are copied into this repo.
 
 ## Stack & Commands
 
@@ -10,7 +10,7 @@ Global invariants and core skills come from the `yokhan-core` plugin (or `.agent
 - **Dev:** _(e.g., `npm run dev`)_
 - **Test:** _(e.g., `npm test`)_
 - **Build:** _(e.g., `npm run build`)_
-- **Drift check:** `node scripts/tpl.mjs drift`
+- **Drift / Links check:** `node ~/.yokhan-agent/scripts/tpl.mjs drift` / `links`
 
 ## Project-Specific Rules
 

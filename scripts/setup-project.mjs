@@ -3,7 +3,7 @@
  * 1-command v7.0.0 project bootstrap (100% Node.js, <5 seconds, zero bash).
  *
  * Usage:
- *   node scripts/setup-project.mjs <target-dir> [--name "<Project>"] [--visual] [--deploy] [--with-skills]
+ *   node scripts/setup-project.mjs <target-dir> [--name "<Project>"] [--visual] [--deploy] [--standalone] [--with-skills]
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -13,15 +13,16 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const TEMPLATE_ROOT = path.resolve(__dirname, "..");
-const TEMPLATE_VERSION = "7.1.4";
+const TEMPLATE_VERSION = "7.2.0";
 
 function parseArgs(argv) {
   const pos = [];
-  const flags = { visual: false, deploy: false, withSkills: false, name: "" };
+  const flags = { visual: false, deploy: false, standalone: false, withSkills: false, name: "" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--visual") flags.visual = true;
     else if (a === "--deploy") flags.deploy = true;
+    else if (a === "--standalone") flags.standalone = true;
     else if (a === "--with-skills") flags.withSkills = true;
     else if (a === "--name" && argv[i + 1]) flags.name = argv[++i];
     else pos.push(a);
@@ -110,18 +111,21 @@ if (flags.deploy) {
 
 const manifestFiles = {};
 
-for (const rel of templateFiles) {
-  const src = path.join(TEMPLATE_ROOT, rel);
-  const dst = path.join(dstRoot, rel);
-  if (!fs.existsSync(src)) {
-    console.error(`Missing template source file: ${rel}`);
-    process.exit(1);
+// Zero-Copy Global Hub is the default: only copy template scripts/hooks into repo if --standalone is passed
+if (flags.standalone) {
+  for (const rel of templateFiles) {
+    const src = path.join(TEMPLATE_ROOT, rel);
+    const dst = path.join(dstRoot, rel);
+    if (!fs.existsSync(src)) {
+      console.error(`Missing template source file: ${rel}`);
+      process.exit(1);
+    }
+    copyFileSafe(src, dst);
+    manifestFiles[rel] = { owner: "template", sha256: sha256(dst) };
   }
-  copyFileSafe(src, dst);
-  manifestFiles[rel] = { owner: "template", sha256: sha256(dst) };
 }
 
-// Optionally copy workspace skills (not needed if global yokhan-core plugin is installed, useful for Claude/Codex/standalone repos)
+// Optionally copy workspace skills (not needed with Global Hub / yokhan-core plugin)
 if (flags.withSkills) {
   const copiedSkills = copyDirRecursive(
     path.join(TEMPLATE_ROOT, ".agents", "skills"),
@@ -151,10 +155,11 @@ for (const [srcRel, dstRel] of starterFiles) {
 }
 
 const manifest = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   template_version: TEMPLATE_VERSION,
+  mode: flags.standalone ? "standalone" : "global-hub",
   bootstrappedAt: new Date().toISOString(),
-  options: { visual: flags.visual, deploy: flags.deploy, withSkills: flags.withSkills },
+  options: { visual: flags.visual, deploy: flags.deploy, standalone: flags.standalone, withSkills: flags.withSkills },
   files: manifestFiles,
 };
 
@@ -164,6 +169,6 @@ fs.writeFileSync(
   "utf8"
 );
 
-console.log(`Initialized "${projectName}" with agent-project-template v${TEMPLATE_VERSION}`);
+console.log(`Initialized "${projectName}" with agent-project-template v${TEMPLATE_VERSION} (${manifest.mode})`);
 console.log(`Location: ${dstRoot}`);
 console.log(`Files registered: ${Object.keys(manifestFiles).length} (template: ${Object.values(manifestFiles).filter((x) => x.owner === "template").length}, project: ${Object.values(manifestFiles).filter((x) => x.owner === "project").length})`);
