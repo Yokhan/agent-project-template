@@ -33,7 +33,7 @@ function test(name, fn) {
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "apt-v7-test-"));
 
 try {
-  console.log("=== Running agent-project-template v7.1.3 Test Suite ===");
+  console.log("=== Running agent-project-template v7.1.4 Test Suite ===");
 
   // 1. Setup project bootstrap smoke
   const projDir = path.join(tmpBase, "demo-app");
@@ -548,6 +548,65 @@ try {
     const claudePre = executeHook({ hook_event_name: "PreCompact", cwd: dirtyRepo }, { runtime: "claude", mode: "core" });
     assert.equal(claudePre.hookSpecificOutput?.hookEventName, "PreCompact");
     assert.ok(claudePre.hookSpecificOutput?.additionalContext?.includes("COMPACTION REHYDRATION"));
+  });
+
+  // 16. Antigravity compatibility: missing hookEventName (--event + auto-infer) & resumed chat lazy baseline in dirty repo
+  test("run-hook handles missing hookEventName via --event/auto-infer and resumed chats lazily capture dirty baseline", () => {
+    // Missing hookEventName auto-infers PreToolUse and denies rm -rf /
+    const inferredDeny = executeHook(
+      { cwd: projDir, toolCall: { name: "run_command", args: { CommandLine: "rm -rf /" } } },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.equal(inferredDeny.decision, "deny");
+
+    // Explicit --event CLI flag works even when stdin payload omits hookEventName
+    const cliOut = execFileSync(
+      process.execPath,
+      [path.join(ROOT, "scripts", "run-hook.mjs"), "--runtime", "antigravity", "--mode", "core", "--event", "PreToolUse"],
+      {
+        input: JSON.stringify({ cwd: projDir, toolCall: { name: "run_command", args: { CommandLine: "rm -rf /" } } }),
+        encoding: "utf8",
+      }
+    );
+    assert.equal(JSON.parse(cliOut).decision, "deny");
+
+    // Resumed chat (NO SessionStart!) in a dirty repo with old BOM file -> lazy baseline ignores old dirty file, blocks NEW dirty edit
+    const resumedRepo = path.join(tmpBase, "resumed-dirty-repo");
+    const artResumed = path.join(tmpBase, "artifacts-resumed");
+    fs.mkdirSync(artResumed, { recursive: true });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), resumedRepo, "--name", "ResumedDirty"], { stdio: "pipe" });
+    execFileSync("git", ["init", "-q"], { cwd: resumedRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: resumedRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: resumedRepo, stdio: "pipe" });
+    const oldDirty = path.join(resumedRepo, "old.js");
+    fs.writeFileSync(oldDirty, "export const a = 1;\n", "utf8");
+    execFileSync("git", ["add", "."], { cwd: resumedRepo, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: resumedRepo, stdio: "pipe" });
+    // Dirty old file with BOM before chat resumes
+    fs.writeFileSync(oldDirty, "\uFEFFexport const a = 1;\r\nexport const b = 2;\n", "utf8");
+
+    // First PreInvocation (NO SessionStart!) captures baseline -> Stop must NOT complain about old.js
+    executeHook({ cwd: resumedRepo, artifactDirectoryPath: artResumed }, { runtime: "antigravity", mode: "core", event: "PreInvocation" });
+    const stopClean = executeHook(
+      { cwd: resumedRepo, artifactDirectoryPath: artResumed, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "core", event: "Stop" }
+    );
+    assert.deepEqual(stopClean, {}, "Resumed chat must not fail Stop on pre-existing dirty BOM files");
+
+    // Now chat actually writes a NEW broken BOM file -> Stop MUST block strictly!
+    const newDirty = path.join(resumedRepo, "new.js");
+    fs.writeFileSync(newDirty, "\uFEFFexport const c = 3;\n", "utf8");
+    executeHook(
+      { cwd: resumedRepo, artifactDirectoryPath: artResumed, toolCall: { name: "write_file", args: { Path: newDirty } } },
+      { runtime: "antigravity", mode: "core", event: "PreToolUse" }
+    );
+    const stopBlocked = executeHook(
+      { cwd: resumedRepo, artifactDirectoryPath: artResumed, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "core", event: "Stop" }
+    );
+    assert.equal(stopBlocked.decision, "continue");
+    assert.ok(stopBlocked.reason.includes("new.js"));
+    assert.ok(!stopBlocked.reason.includes("old.js"));
   });
 
   console.log(`\n=== Summary: ${passed} passed ===`);

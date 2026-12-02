@@ -1,5 +1,5 @@
 # Agent Instructions
-<!-- Template Version: 7.1.3 -->
+<!-- Template Version: 7.1.4 -->
 
 Unified, frontier-model-first engineering rules for **Antigravity (Gemini)**, **Claude Code**, and **Codex CLI**.
 Load specialized skills from `.agents/skills/` only when relevant; keep routine work fast and free of ceremony.

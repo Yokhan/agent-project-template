@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual",
+            "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual --event PreToolUse",
             "timeout": 20
           }
         ]
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual",
+            "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual --event PostToolUse",
             "timeout": 20
           }
         ]
@@ -28,14 +28,14 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual",
+        "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual --event PreInvocation",
         "timeout": 20
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual",
+        "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual --event Stop",
         "timeout": 20
       }
     ]

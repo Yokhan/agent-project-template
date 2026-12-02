@@ -165,6 +165,12 @@ export function initSessionBaseline(repoRoot, artifactDir) {
   }
 }
 
+export function ensureSessionBaseline(repoRoot, artifactDir) {
+  const sp = getSessionStatePath(artifactDir);
+  if (!sp || fs.existsSync(sp)) return;
+  initSessionBaseline(repoRoot, artifactDir);
+}
+
 export function recordSessionTouchedFiles(repoRoot, artifactDir, targetPaths) {
   const sp = getSessionStatePath(artifactDir);
   if (!sp || !Array.isArray(targetPaths) || targetPaths.length === 0) return;
@@ -191,9 +197,14 @@ export function recordSessionTouchedFiles(repoRoot, artifactDir, targetPaths) {
 export function getSessionChangedFiles(repoRoot, artifactDir) {
   const sp = getSessionStatePath(artifactDir);
   const current = snapshotDirtyStats(repoRoot);
-  if (!sp || !fs.existsSync(sp)) {
-    // No baseline recorded (e.g. direct Stop call / Claude / Codex without SessionStart) -> check current git changes
+  if (!sp) {
+    // No artifactDir (e.g. Claude/Codex or unit test without session dir) -> check current git changes
     return Object.keys(current);
+  }
+  if (!fs.existsSync(sp)) {
+    // Already-open / resumed Antigravity chat where SessionStart never ran -> capture baseline now and do not blame pre-existing dirty files
+    initSessionBaseline(repoRoot, artifactDir);
+    return [];
   }
   try {
     const state = JSON.parse(fs.readFileSync(sp, "utf8"));
@@ -304,6 +315,7 @@ export function handleCoreEvent(payload) {
   }
 
   if (eventName === "PreInvocation") {
+    ensureSessionBaseline(repoRoot, artifactDir);
     // Claude Code PreCompact always fires right before compaction (no Antigravity CHECKPOINT scan needed)
     if (String(payload?.rawEventName || "") === "PreCompact") {
       const pinboard = readPinboard(repoRoot);

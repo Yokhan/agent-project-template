@@ -17,19 +17,33 @@ const __dirname = path.dirname(__filename);
 function parseArgs(argv) {
   let runtime = "antigravity";
   let mode = "core";
+  let event = "";
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--runtime" && argv[i + 1]) runtime = argv[++i].toLowerCase();
     else if (argv[i] === "--mode" && argv[i + 1]) mode = argv[++i].toLowerCase();
+    else if (argv[i] === "--event" && argv[i + 1]) event = argv[++i];
   }
-  return { runtime, mode };
+  return { runtime, mode, event };
 }
 
-function normalizePayload(rawPayload, runtime) {
-  if (!rawPayload || typeof rawPayload !== "object") return { rawEventName: "" };
-  if (runtime === "antigravity") {
-    return { ...rawPayload, rawEventName: String(rawPayload.hookEventName || "") };
+function inferEventName(rawPayload) {
+  if (!rawPayload || typeof rawPayload !== "object") return "";
+  if (rawPayload.toolResult !== undefined || rawPayload.tool_response !== undefined) return "PostToolUse";
+  if (rawPayload.toolCall || rawPayload.tool_name) return "PreToolUse";
+  if (rawPayload.terminationReason !== undefined || rawPayload.stop_hook_active !== undefined) return "Stop";
+  if (rawPayload.transcriptPath || rawPayload.transcript_path) return "PreInvocation";
+  return "";
+}
+
+function normalizePayload(rawPayload, runtime, cliEvent = "") {
+  if (!rawPayload || typeof rawPayload !== "object") {
+    return { hookEventName: cliEvent, rawEventName: cliEvent };
   }
-  const rawEventName = String(rawPayload.hook_event_name || rawPayload.hookEventName || "");
+  const explicitRaw = String(rawPayload.hook_event_name || rawPayload.hookEventName || cliEvent || inferEventName(rawPayload) || "");
+  if (runtime === "antigravity") {
+    return { ...rawPayload, hookEventName: explicitRaw, rawEventName: explicitRaw };
+  }
+  const rawEventName = explicitRaw;
   const eventMap = {
     SessionStart: "SessionStart",
     PreToolUse: "PreToolUse",
@@ -122,8 +136,8 @@ function formatResponse(result, eventName, runtime, rawEventName = eventName) {
   return {};
 }
 
-export function executeHook(rawPayload, { runtime = "antigravity", mode = "core", verdictCli } = {}) {
-  const payload = normalizePayload(rawPayload, runtime);
+export function executeHook(rawPayload, { runtime = "antigravity", mode = "core", event = "", verdictCli } = {}) {
+  const payload = normalizePayload(rawPayload, runtime, event);
   const eventName = String(payload.hookEventName || "");
   const rawEventName = String(payload.rawEventName || eventName);
   const defaultVerdictCli = verdictCli || `node "${path.join(__dirname, "asset-qa-verdict.mjs")}"`;
