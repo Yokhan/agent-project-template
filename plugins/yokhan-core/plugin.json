@@ -1,7 +1,7 @@
 {
   "name": "yokhan-core",
   "displayName": "Yokhan Core (Template v7)",
-  "version": "7.0.0",
+  "version": "7.0.1",
   "description": "Frontier-model-first engineering core: lean rules, safety guards, Golden Lock regression protection, compaction pinboard rehydration, and 9 high-signal workflows.",
   "author": "Yokhan",
   "suggestedPrompts": [

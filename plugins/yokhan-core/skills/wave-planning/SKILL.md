@@ -1,20 +1,31 @@
 ---
 name: wave-planning
-description: Plan multi-step features, product waves, or roadmaps with clear user outcomes, explicit exclusions, acceptance evidence, and pinboard updates. Skip for small direct edits.
+description: Plan product finals, systemic high-level improvement audits (30-50 items), end-to-end UX waves, decision matrices, and independent release units. Skip for small direct edits.
 ---
 
-# Wave Planning
+# Wave & Product Planning
 
-Use for substantial features, staged product waves, or when scope/constraints change.
+Use for product roadmaps, "final product & gap" reviews, high-level systemic improvement lists, staged waves, or whenever scope/constraints change.
 
-## Contract
+## 1. Anchor on Product Final & Honest Gap
+- Start from the **agreed final product bar / reference standard** and the end user's outcome — never from an internal refactor list.
+- Give an **honest current-state gap check** (what genuinely works end-to-end, what is broken or at "2/10", and what systemic root causes block the final bar). Never invent fake readiness percentages from file/test counts.
 
-1. **Product wave = usable version of the product**, not an internal refactor bundle. Name the end user, what they can do after this wave, and which product KPI or friction point improves.
-2. **State boundaries explicitly:**
-   - **In scope:** smallest valuable reversible increment.
-   - **Out of scope:** honest exclusions (not hidden debt).
-   - **Acceptance evidence:** concrete observable proof (live browser flow, real app build, deployed check) — never just "unit tests pass" or "code compiles".
-3. **Avoid speculative scaffolding:** do not prebuild unused abstractions for future waves unless required by an accepted interface.
-4. **Update `tasks/pinboard.md` (≤60 lines):** record the wave goal, key accepted decisions, locked artifacts, and explicit user bans ("DO NOT" list) so context survives compaction.
-5. **Partial delivery:** if part of a wave is independently accepted and another part is blocked, ship or accept the clean unit honestly and record carryover with its exact blocker and next wave.
-6. **Replan trigger:** if an assumption breaks (performance limit, API/platform blocker, user pivot), stop and present 2–3 concise options with tradeoffs before continuing.
+## 2. Systemic Audit-to-Waves Mode ("Up to 30-50 High-Level Improvements")
+When asked for a broad high-level audit or systemic upgrade plan:
+- Group proposals by **root architectural, UX, visual, or business levers** — reject 5% cosmetic tweaks, hardcoded patches, and over-engineered ceremony.
+- Explicitly separate **High-Leverage / Do Next (Wave 1)**, **Later Waves**, and **Cut / Redundant** so the user sees what NOT to waste effort on.
+
+## 3. End-to-End Journey Waves & Independent Releases
+- **One wave = one usable, verifiable upgrade of the product** derived from a complete user journey (`entry -> primary action -> external redirect/payment/auth/lobby return -> repeat use`), including `Loading`, `Error`, `Empty`, and `Mobile (390x844)` states — never isolated disconnected screens.
+- **State boundaries explicitly:** In scope (smallest valuable reversible increment), Out of scope (honest exclusions, not hidden debt), and **Acceptance Evidence** (real app/browser/device walkthrough, never just build/unit tests).
+- **Independent release units & partial delivery:** do not stall an accepted independent unit waiting for an unrelated blocked item; ship or accept the clean unit and record carryover with its exact blocker and next wave.
+- **No speculative scaffolding:** avoid prebuilding unused future abstractions unless required by an accepted contract.
+
+## 4. Structured Decisions & Before/After Alignment
+- When 2+ product, UX, or tech-stack forks require user input, present a **crisp decision matrix** (options, tradeoffs, clear recommendation) via `ask_question` or an interactive `generative_ui` selector/fitting-room — never bury multiple decisions in one wall of prose.
+- For major UI/visual redesigns, propose **1 pilot / before-after preview** before scaling across all screens.
+
+## 5. Continuity & Replan Discipline
+- Update `tasks/pinboard.md` (<=60 lines) with the active wave goal, accepted decisions, locked artifacts (`docs/accepted-locks.json`), and explicit user bans ("DO NOT" list) so context survives compaction.
+- **Replan trigger:** if a core assumption breaks (performance SLA, platform/API limit, user rejection), pause and surface 2–3 concrete options with tradeoffs before continuing.
