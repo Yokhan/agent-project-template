@@ -50,9 +50,11 @@ function stagePlugin(name, { includeRules, skillFilter }) {
   for (const rel of [
     "scripts/run-hook.mjs",
     "scripts/asset-qa-verdict.mjs",
+    "scripts/check-linked-projects.mjs",
     "scripts/lib/hook-core.mjs",
     "scripts/lib/visual-qa-core.mjs",
     "scripts/lib/text-policy.mjs",
+    "scripts/lib/linked-projects-core.mjs",
   ]) {
     copyFile(path.join(ROOT, rel), path.join(pRoot, rel));
   }

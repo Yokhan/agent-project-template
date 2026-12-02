@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const TEMPLATE_VERSION = "7.0.3";
+const TEMPLATE_VERSION = "7.1.0";
 const SYNCED_TEMPLATE_FILES = [
   ".agents/hooks.json",
   ".claude/settings.json",
@@ -22,11 +22,13 @@ const SYNCED_TEMPLATE_FILES = [
   "scripts/asset-qa-verdict.mjs",
   "scripts/golden-lock.mjs",
   "scripts/check-drift.mjs",
+  "scripts/check-linked-projects.mjs",
   "scripts/writing-library.mjs",
   "scripts/tpl.mjs",
   "scripts/lib/hook-core.mjs",
   "scripts/lib/visual-qa-core.mjs",
   "scripts/lib/text-policy.mjs",
+  "scripts/lib/linked-projects-core.mjs",
 ];
 
 function sha256(p) {
@@ -56,6 +58,9 @@ function isProtectedPath(rel) {
     n.startsWith("src/") ||
     n === "PROJECT_SPEC.md" ||
     n === "docs/accepted-locks.json" ||
+    n === ".agents/linked-projects.json" ||
+    n === ".agents/visual-qa.json" ||
+    n === ".agents/art-style-contract.json" ||
     n === "infra/servers.json" ||
     n.includes("/project-") ||
     n.startsWith("project-")

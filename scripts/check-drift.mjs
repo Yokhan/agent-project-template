@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { walkTextFiles, checkFilesTextPolicy } from "./lib/text-policy.mjs";
+import { evaluateLinkedProjects } from "./lib/linked-projects-core.mjs";
 
 const args = process.argv.slice(2);
 const rootIdx = args.indexOf("--root");
@@ -80,6 +81,11 @@ if (fs.existsSync(lockFile)) {
     errors.push(`Invalid JSON in docs/accepted-locks.json: ${e.message}`);
   }
 }
+
+// 5. Cross-project links & mirrors check (if .agents/linked-projects.json or file:../ deps exist)
+const linkedRes = evaluateLinkedProjects(ROOT, { changedFiles: null, runScripts: true });
+for (const w of linkedRes.warnings) warnings.push(w);
+for (const e of linkedRes.errors) errors.push(e);
 
 console.log(`=== Drift Check (${path.basename(ROOT)}) ===`);
 console.log(`Checked ${textFiles.length} text files | Warnings: ${warnings.length} | Errors: ${errors.length}`);

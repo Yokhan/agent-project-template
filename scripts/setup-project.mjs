@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const TEMPLATE_ROOT = path.resolve(__dirname, "..");
-const TEMPLATE_VERSION = "7.0.3";
+const TEMPLATE_VERSION = "7.1.0";
 
 function parseArgs(argv) {
   const pos = [];
@@ -76,11 +76,13 @@ const templateFiles = [
   "scripts/asset-qa-verdict.mjs",
   "scripts/golden-lock.mjs",
   "scripts/check-drift.mjs",
+  "scripts/check-linked-projects.mjs",
   "scripts/writing-library.mjs",
   "scripts/tpl.mjs",
   "scripts/lib/hook-core.mjs",
   "scripts/lib/visual-qa-core.mjs",
   "scripts/lib/text-policy.mjs",
+  "scripts/lib/linked-projects-core.mjs",
 ];
 
 // Project-owned starter files (created only if absent, never overwritten by sync)
@@ -93,6 +95,7 @@ const starterFiles = [
   ["templates/project-starter/tasks/current.md", "tasks/current.md"],
   ["templates/project-starter/tasks/lessons.md", "tasks/lessons.md"],
   ["templates/project-starter/docs/accepted-locks.json", "docs/accepted-locks.json"],
+  ["templates/project-starter/.agents/linked-projects.json", ".agents/linked-projects.json"],
 ];
 
 if (flags.visual) {

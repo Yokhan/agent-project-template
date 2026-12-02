@@ -13,6 +13,7 @@ const __dirname = path.dirname(__filename);
 const COMMANDS = {
   validate: "validate-template.mjs",
   drift: "check-drift.mjs",
+  links: "check-linked-projects.mjs",
   test: "test-template.mjs",
   setup: "setup-project.mjs",
   sync: "sync-template.mjs",

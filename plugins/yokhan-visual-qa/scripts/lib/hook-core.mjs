@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { checkFilesTextPolicy } from "./text-policy.mjs";
+import { evaluateLinkedProjectsForStop } from "./linked-projects-core.mjs";
 
 const SENSITIVE_PATH_PATTERNS = [
   /(?:^|[\\/])\.env(?:\.(?!example$|sample$|template$).+)?$/i,
@@ -306,17 +307,23 @@ export function handleCoreEvent(payload) {
     }
 
     const modified = getModifiedTrackedFiles(repoRoot);
-    if (modified.length === 0) return { action: "noop" };
+    if (modified.length > 0) {
+      const textFailures = checkFilesTextPolicy(modified, repoRoot);
+      if (textFailures.length > 0) {
+        const details = textFailures
+          .map((f) => `- ${f.file}: ${f.errors.map((e) => e.message).join("; ")}`)
+          .join("\n");
+        return {
+          action: "continue",
+          reason: `TEXT POLICY GATE: Modified tracked file(s) violate UTF-8/LF policy:\n${details}\nFix encoding/line endings before finishing.`,
+        };
+      }
+    }
 
-    const textFailures = checkFilesTextPolicy(modified, repoRoot);
-    if (textFailures.length > 0) {
-      const details = textFailures
-        .map((f) => `- ${f.file}: ${f.errors.map((e) => e.message).join("; ")}`)
-        .join("\n");
-      return {
-        action: "continue",
-        reason: `TEXT POLICY GATE: Modified tracked file(s) violate UTF-8/LF policy:\n${details}\nFix encoding/line endings before finishing.`,
-      };
+    // Cross-project sync gate (0ms no-op if .agents/linked-projects.json is absent)
+    const linkVerdict = evaluateLinkedProjectsForStop(repoRoot, artifactDir);
+    if (linkVerdict.action !== "noop") {
+      return linkVerdict;
     }
 
     return { action: "noop" };

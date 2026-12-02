@@ -1,5 +1,5 @@
 # Agent Instructions
-<!-- Template Version: 7.0.3 -->
+<!-- Template Version: 7.1.0 -->
 
 Unified, frontier-model-first engineering rules for **Antigravity (Gemini)**, **Claude Code**, and **Codex CLI**.
 Load specialized skills from `.agents/skills/` only when relevant; keep routine work fast and free of ceremony.
@@ -48,4 +48,5 @@ Load specialized skills from `.agents/skills/` only when relevant; keep routine 
 ## Reports & Handoff
 
 - Reply in the user's language. Lead with outcome and user impact (`What changed -> What it enables -> Risks / Next step`), not a raw dump of internal steps.
+- **Cross-project sync before sign-off:** whenever you add, rename, or update shared images, design-system tokens/components, or cross-referenced contracts/docs, check `.agents/linked-projects.json` (and sibling consumers) with `node scripts/tpl.mjs links` and sync or update broken references before finishing — the `Stop` hook enforces declared mirrors and downstream checks automatically.
 - Run `node scripts/tpl.mjs drift` or `node scripts/tpl.mjs validate` when changing template/project infrastructure.

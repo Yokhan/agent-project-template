@@ -33,7 +33,7 @@ function test(name, fn) {
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "apt-v7-test-"));
 
 try {
-  console.log("=== Running agent-project-template v7.0.3 Test Suite ===");
+  console.log("=== Running agent-project-template v7.1.0 Test Suite ===");
 
   // 1. Setup project bootstrap smoke
   const projDir = path.join(tmpBase, "demo-app");
@@ -417,6 +417,90 @@ try {
     const tmpPlugins2 = path.join(tmpBase, "plugins-v702");
     execFileSync(process.execPath, [path.join(ROOT, "scripts", "install-plugins.mjs"), "--target-dir", tmpPlugins2], { stdio: "pipe" });
     assert.ok(fs.existsSync(path.join(tmpPlugins2, "yokhan-core", "skills", "deep-product-audit", "SKILL.md")));
+  });
+
+  // 14. Cross-project mirror drift, Stop hook gate, --sync recovery, and one-shot advisory watch
+  test("Cross-project Stop gate blocks mirror drift/broken ref/checkScript, unlocks after --sync, and fires watch-only once", () => {
+    const srcRepo = path.join(tmpBase, "ds-source");
+    const dstRepo = path.join(tmpBase, "web-consumer");
+    const artLinks = path.join(tmpBase, "artifacts-links");
+    fs.mkdirSync(artLinks, { recursive: true });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), srcRepo, "--name", "DsSource"], { stdio: "pipe" });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), dstRepo, "--name", "WebConsumer"], { stdio: "pipe" });
+
+    execFileSync("git", ["init", "-q"], { cwd: srcRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: srcRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: srcRepo, stdio: "pipe" });
+
+    fs.mkdirSync(path.join(srcRepo, "tokens"), { recursive: true });
+    fs.mkdirSync(path.join(dstRepo, "public"), { recursive: true });
+    fs.writeFileSync(path.join(srcRepo, "tokens", "theme.css"), ":root { --accent: #111; }\n", "utf8");
+    fs.writeFileSync(path.join(dstRepo, "public", "theme.css"), ":root { --accent: #111; }\n", "utf8");
+    fs.writeFileSync(path.join(dstRepo, "public", "BRAND.md"), "Uses theme.css\n", "utf8");
+    fs.writeFileSync(
+      path.join(srcRepo, ".agents", "linked-projects.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        links: [
+          {
+            name: "web-tokens-mirror",
+            direction: "downstream",
+            repo: "../web-consumer",
+            watch: ["tokens/"],
+            mirrors: [{ source: "tokens/theme.css", target: "public/theme.css" }],
+            references: [{ targetFile: "public/BRAND.md", mustContain: "theme.css" }],
+          },
+          {
+            name: "web-images-advisory",
+            direction: "downstream",
+            repo: "../web-consumer",
+            watch: ["assets/"],
+            note: "Check hero image references in web-consumer.",
+          },
+        ],
+      }, null, 2) + "\n",
+      "utf8"
+    );
+    execFileSync("git", ["add", "."], { cwd: srcRepo, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: srcRepo, stdio: "pipe" });
+
+    // Clean state -> Stop passes
+    assert.deepEqual(
+      executeHook({ hookEventName: "Stop", cwd: srcRepo, artifactDirectoryPath: artLinks, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" }),
+      {}
+    );
+
+    // Update source token without updating consumer -> Stop MUST block
+    fs.writeFileSync(path.join(srcRepo, "tokens", "theme.css"), ":root { --accent: #222; }\n", "utf8");
+    const blockedMirror = executeHook(
+      { hookEventName: "Stop", cwd: srcRepo, artifactDirectoryPath: artLinks, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.equal(blockedMirror.decision, "continue");
+    assert.ok(blockedMirror.reason.includes("CROSS-PROJECT SYNC GATE FAILED"));
+
+    // Run CLI --sync -> consumer updated -> Stop passes!
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "check-linked-projects.mjs"), "--root", srcRepo, "--sync"], { stdio: "pipe" });
+    assert.equal(fs.readFileSync(path.join(dstRepo, "public", "theme.css"), "utf8"), ":root { --accent: #222; }\n");
+    assert.deepEqual(
+      executeHook({ hookEventName: "Stop", cwd: srcRepo, artifactDirectoryPath: artLinks, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" }),
+      {}
+    );
+
+    // Add untracked watched image -> advisory watch triggers ONCE, second Stop with same diff does NOT loop
+    fs.mkdirSync(path.join(srcRepo, "assets"), { recursive: true });
+    fs.writeFileSync(path.join(srcRepo, "assets", "hero.png"), Buffer.from([137, 80, 78, 71]));
+    const adv1 = executeHook(
+      { hookEventName: "Stop", cwd: srcRepo, artifactDirectoryPath: artLinks, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.equal(adv1.decision, "continue");
+    assert.ok(adv1.reason.includes("CROSS-PROJECT SYNC CHECK"));
+    const adv2 = executeHook(
+      { hookEventName: "Stop", cwd: srcRepo, artifactDirectoryPath: artLinks, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.deepEqual(adv2, {});
   });
 
   console.log(`\n=== Summary: ${passed} passed ===`);
