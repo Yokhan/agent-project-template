@@ -1,5 +1,5 @@
 # Antigravity (Gemini) Guide
-<!-- Template Version: 7.3.0 -->
+<!-- Template Version: 7.3.1 -->
 
 Inherits all invariants from `AGENTS.md`. Use Antigravity's native capabilities instead of legacy CLI wrappers:
 
