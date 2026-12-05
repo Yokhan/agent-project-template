@@ -28,13 +28,26 @@ function copyFile(src, dst) {
   fs.copyFileSync(src, dst);
 }
 
-function copyDir(src, dst) {
+function syncDirInPlace(src, dst) {
   fs.mkdirSync(dst, { recursive: true });
-  for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
+  const srcEntries = fs.readdirSync(src, { withFileTypes: true });
+  const keepNames = new Set(srcEntries.map((e) => e.name));
+  // 1. Copy / overwrite all current files first (zero downtime for live hook callers!)
+  for (const ent of srcEntries) {
     const s = path.join(src, ent.name);
     const d = path.join(dst, ent.name);
-    if (ent.isDirectory()) copyDir(s, d);
+    if (ent.isDirectory()) syncDirInPlace(s, d);
     else copyFile(s, d);
+  }
+  // 2. Remove stale files/dirs that no longer exist in src (tolerant of busy Windows handles)
+  for (const ent of fs.readdirSync(dst, { withFileTypes: true })) {
+    if (keepNames.has(ent.name)) continue;
+    const stale = path.join(dst, ent.name);
+    try {
+      fs.rmSync(stale, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    } catch {
+      // Skip locked stale handle on Windows rather than failing live install
+    }
   }
 }
 
@@ -68,7 +81,7 @@ function stagePlugin(name, { includeRules, skillFilter }) {
   for (const ent of fs.readdirSync(skillsSrc, { withFileTypes: true })) {
     if (!ent.isDirectory()) continue;
     if (!skillFilter(ent.name)) continue;
-    copyDir(path.join(skillsSrc, ent.name), path.join(pRoot, "skills", ent.name));
+    syncDirInPlace(path.join(skillsSrc, ent.name), path.join(pRoot, "skills", ent.name));
   }
 
   return pRoot;
@@ -94,8 +107,7 @@ if (!stageOnly) {
     ["yokhan-visual-qa", visualDir],
   ]) {
     const dst = path.join(installBase, name);
-    if (fs.existsSync(dst)) fs.rmSync(dst, { recursive: true, force: true });
-    copyDir(src, dst);
+    syncDirInPlace(src, dst);
     console.log(`Installed plugin -> ${dst}`);
   }
 }
