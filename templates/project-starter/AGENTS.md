@@ -1,5 +1,5 @@
 # {{PROJECT_NAME}} — Agent Instructions
-<!-- Template Version: 7.2.0 -->
+<!-- Template Version: 7.3.0 -->
 
 Project-owned rules for **Antigravity (Gemini)**, **Claude Code**, and **Codex CLI**.
 Global invariants, hooks, and shared skills come from the Global Hub (`~/.yokhan-agent` / `yokhan-core` plugin) — no template scripts are copied into this repo.

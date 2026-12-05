@@ -33,7 +33,7 @@ const COMMANDS = Object.fromEntries(
 
 const [cmd, ...rest] = process.argv.slice(2);
 if (!cmd || cmd === "help" || cmd === "--help" || !COMMANDS[cmd]) {
-  console.log("agent-project-template v7.2.0 CLI (Node.js native)");
+  console.log("agent-project-template v7.3.0 CLI (Node.js native)");
   console.log("Usage: node scripts/tpl.mjs <command> [args]\n");
   console.log("Available commands:");
   for (const [k, v] of Object.entries(COMMANDS)) {

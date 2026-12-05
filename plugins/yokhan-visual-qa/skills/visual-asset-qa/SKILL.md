@@ -1,21 +1,36 @@
 ---
 name: visual-asset-qa
-description: Critically inspect generated images, sprites, 3D renders, banners, and visual assets against references before shipping. Prevents blind delivery, proportion drift, cutout halos, and wasted batch generations.
+description: Critically inspect generated images, sprites, 3D renders, banners, and visual assets against references and the user's Keep-List before shipping. Enforces Fail Closed on quota errors, real reference grounding, 0.5s Silent Test, and independent visual-critic verification after rejections.
 ---
 
 # Visual & Asset Critical QA
 
-Assume every generated image, sprite, or render has defects until proven clean by direct visual inspection.
+Assume every generated image, sprite, or render has defects until proven clean by direct visual inspection against the reference AND the user's explicit constraints.
 
-## Core Pipeline
+## 1. Pre-Generation Grounding (Before Generating Anything)
 
-1. **1 Pilot / Contact-Sheet First:** before generating a batch (>2 frames, sprites, banners, or characters), generate **one** contact sheet or single pilot asset, verify style/scale/proportions, and get confirmation before scaling to production.
-2. **Style-DNA Lock:** if the project defines `.agents/art-style-contract.json` or a project art skill, copy its exact style block and reference anchors. Never leak third-party trademarks/logos from inspiration references.
-3. **Mandatory Pixel-Level Self-Critique:** open EVERY generated image via `read_file` and check all 5 axes:
-   - **Proportions & Reference Delta:** compare key element ratios and alignment against the reference (use a grid/bounding-box overlay script for architecture, maps, or UI layouts).
-   - **Anatomy & Direction:** facing direction, limbs, props, and story continuity across adjacent frames.
-   - **Edges & Cutout Hygiene:** check for white/purple/green alpha-cutout halos, clipped edges, or unwanted drop shadows.
-   - **Scale & Anchor Consistency:** verify character height and foot/eye anchors stay consistent across animation frames.
-   - **Live-UI Fit:** check how the asset actually looks placed over the real screen/background at real size.
-4. **Independent `visual-critic` for Key Assets:** for hero banners, landing visuals, or repeated rejections, spawn a fresh subagent (`Model: "flash"`) with ONLY the reference image, the output image, and the brief — instruct it to reject any flaw.
-5. **Verdict & Decisive Regeneration:** when `yokhan-visual-qa` hook is active, record `PASS` / `FAIL` / `ESCALATE_USER` via `scripts/asset-qa-verdict.mjs`. On `FAIL`, fix the root prompt/composition error decisively (never resubmit minor wording tweaks 5 times; escalate honestly after 3 failed attempts).
+1. **Delta & Keep-List Lock:** explicitly list what is **FROZEN (`KEEP`)** — camera angle/pose, architecture, chosen illustrations, brand palette, real code geometry (`RIGHT_W`, exact floors/slots from source code) — vs the **single axis being changed (`CHANGE`)**. Never mutate frozen axes while iterating on style or lighting.
+2. **Real Reference Grounding:** fetch/inspect real visual references (repo assets, `stash`, or web references) and exact code dimensions **before** writing prompts. Never fabricate a guessed mockup layout (`680x1440` when real code is `396px`) as a generator anchor.
+3. **1 Pilot / Contact-Sheet First:** before generating a batch (>2 frames, sprites, banners, or characters), validate **one** pilot/contact sheet first.
+4. **Fail Closed on `429` / `503` Quota Errors:** if `image-generator` / `generate_image` hits quota exhaustion or capacity errors, **STOP and report the blocker honestly**. **NEVER** secretly fake missing renders with OpenCV filters (`Canny`, `Sobel`, brightness hacks) over previously rejected images!
+
+## 2. Production Hygiene (Cutouts, Before/After & UI)
+
+- **0.5-Second Silent Test («немой тест»):** for Before/After visuals, hide the captions — the state transition (pose, clothing, prop, lighting/mood) must read unmistakably in 0.5s.
+- **Cutouts & Real UI:** remove studio backgrounds with neural matting (`rembg` `birefnet`/`isnet`), never harsh OpenCV threshold erosion; **never** let an image generator hallucinate fake phone/app UI — composite fresh real screenshots (`2x` HiDPI) instead.
+- **Style-DNA Lock:** if `.agents/art-style-contract.json` or a project art skill exists, honor its contract without leaking third-party logos or forcing architectural clichés when the user asked for rendering style only.
+
+## 3. Mandatory Critical Inspection (Zero Rubber-Stamping)
+
+Open EVERY real generated asset via `read_file` and verify **6 axes**:
+1. **User Keep-List & Constraints Match:** did we preserve every frozen input (pose, architecture, chosen assets, no unrequested gold/recoloring)?
+2. **Proportions & Real Code Geometry:** compare key ratios against reference and real production dimensions (not a fake preview).
+3. **Lighting, Volume & Surface Quality:** directional form lighting without flat `+Z` cardboard washout, noisy brick clutter, or glossy CGI soap (`мыльцо`).
+4. **Anatomy, Props & Story Continuity:** hands, faces, facing direction, single clear focal prop.
+5. **Edges & Cutout Hygiene:** zero alpha halos, clipped limbs, or fake shadows.
+6. **Live-UI Fit:** check at real rendered scale (`1440x900` & `390x844` / `2x` HiDPI).
+
+## 4. Mandatory Fresh `visual-critic` After Rejections (No Self-Approval)
+
+- After **any user rejection** (or for hero banners / landing key art), **do NOT self-certify `PASS`** — spawn a fresh read-only `research` subagent (`Model: "flash"`) with ONLY the reference image, the output image, and the user's exact Keep-List + critique, instructed to reject any violation.
+- When `yokhan-visual-qa` hook is active, record honest `PASS` / `FAIL` / `ESCALATE_USER` verdicts. **NEVER** strip real defects into `--defects "none"` just to bypass a rejected `PASS`. After 3 failed attempts on the same visual problem, stop and escalate honestly with 2–3 structural options.

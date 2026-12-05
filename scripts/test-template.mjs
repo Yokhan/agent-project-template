@@ -33,7 +33,7 @@ function test(name, fn) {
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "apt-v7-test-"));
 
 try {
-  console.log("=== Running agent-project-template v7.2.0 Test Suite ===");
+  console.log("=== Running agent-project-template v7.3.0 Test Suite ===");
 
   // 1. Setup project bootstrap smoke (--standalone mode)
   const projDir = path.join(tmpBase, "demo-app");
@@ -471,7 +471,9 @@ try {
     );
 
     // Update source token without updating consumer -> Stop MUST block
-    fs.writeFileSync(path.join(srcRepo, "tokens", "theme.css"), ":root { --accent: #222; }\n", "utf8");
+    const themeCss = path.join(srcRepo, "tokens", "theme.css");
+    fs.writeFileSync(themeCss, ":root { --accent: #222; }\n", "utf8");
+    executeHook({ hookEventName: "PreToolUse", cwd: srcRepo, artifactDirectoryPath: artLinks, toolCall: { name: "write_file", args: { Path: themeCss } } }, { runtime: "antigravity", mode: "core" });
     const blockedMirror = executeHook(
       { hookEventName: "Stop", cwd: srcRepo, artifactDirectoryPath: artLinks, terminationReason: "NO_TOOL_CALL", continuationActive: false },
       { runtime: "antigravity", mode: "core" }
@@ -487,9 +489,11 @@ try {
       {}
     );
 
-    // Add untracked watched image -> advisory watch triggers ONCE, second Stop with same diff does NOT loop
+    // Add untracked watched image -> advisory watch triggers ONCE, second Stop and even a second watched image do NOT re-nag in same session
     fs.mkdirSync(path.join(srcRepo, "assets"), { recursive: true });
-    fs.writeFileSync(path.join(srcRepo, "assets", "hero.png"), Buffer.from([137, 80, 78, 71]));
+    const heroImg = path.join(srcRepo, "assets", "hero.png");
+    fs.writeFileSync(heroImg, Buffer.from([137, 80, 78, 71]));
+    executeHook({ hookEventName: "PreToolUse", cwd: srcRepo, artifactDirectoryPath: artLinks, toolCall: { name: "write_file", args: { Path: heroImg } } }, { runtime: "antigravity", mode: "core" });
     const adv1 = executeHook(
       { hookEventName: "Stop", cwd: srcRepo, artifactDirectoryPath: artLinks, terminationReason: "NO_TOOL_CALL", continuationActive: false },
       { runtime: "antigravity", mode: "core" }
@@ -501,6 +505,14 @@ try {
       { runtime: "antigravity", mode: "core" }
     );
     assert.deepEqual(adv2, {});
+    const heroImg2 = path.join(srcRepo, "assets", "hero2.png");
+    fs.writeFileSync(heroImg2, Buffer.from([137, 80, 78, 71]));
+    executeHook({ hookEventName: "PreToolUse", cwd: srcRepo, artifactDirectoryPath: artLinks, toolCall: { name: "write_file", args: { Path: heroImg2 } } }, { runtime: "antigravity", mode: "core" });
+    const adv3 = executeHook(
+      { hookEventName: "Stop", cwd: srcRepo, artifactDirectoryPath: artLinks, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.deepEqual(adv3, {}, "Advisory watch-only link must fire at most once per session even when additional files change");
   });
 
   // 15. Regression tests: SessionStart baseline avoids false Stop blocks on pre-existing dirty repos, Russian typography no false mojibake, Claude PreCompact without artifactDir
@@ -655,6 +667,107 @@ try {
     execFileSync(process.execPath, [path.join(ROOT, "scripts", "install-global.mjs"), "--home", fakeHome, "--rollback"], { stdio: "pipe" });
     assert.equal(fs.readFileSync(path.join(fakeHome, ".codex", "AGENTS.md"), "utf8"), "# My Personal Codex Rules\nKeep this untouched!\n");
     assert.ok(!fs.existsSync(path.join(fakeHome, ".claude", "CLAUDE.md")), "Newly created CLAUDE.md removed on rollback");
+  });
+
+  // 18. v7.3.0 Visual QA precision: ignores preview/sheet/proof/board/compare images and yields to custom workspace visual-qa hook
+  test("v7.3.0 Visual QA ignores preview/sheet/proof images and yields to custom workspace enforce-asset-critical-qa hook", () => {
+    const artPrev = path.join(tmpBase, "artifacts-preview-ignore");
+    fs.mkdirSync(artPrev, { recursive: true });
+    const goodPrompt = JSON.stringify({ schema: "demo.art.v1", art_style_lock: { style_id: "painterly" }, subject: "fox" });
+    executeHook(
+      { hookEventName: "PreToolUse", cwd: projDir, artifactDirectoryPath: artPrev, toolCall: { name: "generate_image", args: { Prompt: goodPrompt } } },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    // Drop diagnostic/preview/comparison images only -> Stop MUST NOT block!
+    for (const fname of ["comparison_board_v1.png", "contact_sheet_01.png", "live_proof_desktop.png", "before_after_diff.png", "mockup_preview.png"]) {
+      fs.writeFileSync(path.join(artPrev, fname), Buffer.from([137, 80, 78, 71]));
+    }
+    const stopPreviewOnly = executeHook(
+      { hookEventName: "Stop", cwd: projDir, artifactDirectoryPath: artPrev, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.deepEqual(stopPreviewOnly, {}, "Preview/board/sheet/proof images must not trigger VISUAL QA GATE");
+
+    // Workspace with custom enforce-asset-critical-qa hook -> global visual-qa hook yields cleanly
+    const customVisProj = path.join(tmpBase, "custom-vis-proj");
+    fs.mkdirSync(path.join(customVisProj, ".agents"), { recursive: true });
+    fs.writeFileSync(
+      path.join(customVisProj, ".agents", "hooks.json"),
+      JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "node scripts/enforce-asset-critical-qa.mjs" }] }] } }, null, 2) + "\n",
+      "utf8"
+    );
+    const artCustom = path.join(tmpBase, "artifacts-custom-vis");
+    fs.mkdirSync(artCustom, { recursive: true });
+    fs.writeFileSync(path.join(artCustom, "hero_asset_1.png"), Buffer.from([137, 80, 78, 71]));
+    executeHook(
+      { hookEventName: "PreToolUse", cwd: customVisProj, artifactDirectoryPath: artCustom, toolCall: { name: "generate_image", args: { Prompt: "draw hero" } } },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    const stopYield = executeHook(
+      { hookEventName: "Stop", cwd: customVisProj, artifactDirectoryPath: artCustom, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.deepEqual(stopYield, {}, "Global visual-qa hook must yield when workspace has custom enforce-asset-critical-qa hook");
+  });
+
+  // 19. v7.3.0 Session isolation: read-only subagent ignores concurrent sibling edits in the same repo
+  test("v7.3.0 read-only subagent ignores concurrent sibling edits on Stop", () => {
+    const sharedRepo = path.join(tmpBase, "shared-concurrent-repo");
+    const subArt = path.join(tmpBase, "artifacts-readonly-subagent");
+    fs.mkdirSync(subArt, { recursive: true });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), sharedRepo, "--name", "SharedRepo"], { stdio: "pipe" });
+    execFileSync("git", ["init", "-q"], { cwd: sharedRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: sharedRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: sharedRepo, stdio: "pipe" });
+    fs.writeFileSync(
+      path.join(sharedRepo, ".agents", "linked-projects.json"),
+      JSON.stringify({ schemaVersion: 1, links: [{ name: "sib", repo: ".", watch: ["assets/"], note: "sync" }] }, null, 2) + "\n",
+      "utf8"
+    );
+    execFileSync("git", ["add", "."], { cwd: sharedRepo, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: sharedRepo, stdio: "pipe" });
+
+    // Read-only subagent starts session and only runs git status
+    executeHook({ hookEventName: "SessionStart", cwd: sharedRepo, artifactDirectoryPath: subArt }, { runtime: "antigravity", mode: "core" });
+    executeHook({ hookEventName: "PreToolUse", cwd: sharedRepo, artifactDirectoryPath: subArt, toolCall: { name: "run_command", args: { CommandLine: "git status" } } }, { runtime: "antigravity", mode: "core" });
+
+    // Meanwhile, parent/sibling agent writes a BOM file + watched asset in the same repo!
+    fs.mkdirSync(path.join(sharedRepo, "assets"), { recursive: true });
+    fs.writeFileSync(path.join(sharedRepo, "assets", "concurrent.txt"), "\uFEFFedited-by-parent\r\nline2\n", "utf8");
+
+    // Read-only subagent finishes -> Stop MUST return {} (not contaminated by sibling edits!)
+    const stopSub = executeHook(
+      { hookEventName: "Stop", cwd: sharedRepo, artifactDirectoryPath: subArt, terminationReason: "NO_TOOL_CALL", continuationActive: false },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.deepEqual(stopSub, {}, "Read-only subagent must not be blocked by concurrent parent/sibling edits");
+  });
+
+  // 20. v7.3.0 Skills & anti-drift invariants: LitAi narrative + 3D/CAD skills staged, Keep-List & Fail-Closed present, stale pinboard warning works
+  test("v7.3.0 stages narrative & 3D/CAD skills, keeps Keep-List/Fail-Closed invariants, and warns on stale pinboard", () => {
+    const tmpPlugins73 = path.join(tmpBase, "plugins-v730");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "install-plugins.mjs"), "--target-dir", tmpPlugins73], { stdio: "pipe" });
+    assert.ok(fs.existsSync(path.join(tmpPlugins73, "yokhan-core", "skills", "narrative-and-storyboard-craft", "SKILL.md")));
+    assert.ok(fs.existsSync(path.join(tmpPlugins73, "yokhan-core", "skills", "3d-cad-and-render-pipeline", "SKILL.md")));
+
+    const agentsRule = fs.readFileSync(path.join(tmpPlugins73, "yokhan-core", "rules", "AGENTS.md"), "utf8");
+    assert.ok(agentsRule.includes("Delta & Keep-List Lock"), "AGENTS.md must include Delta & Keep-List Lock");
+    assert.ok(agentsRule.includes("fail closed"), "AGENTS.md must include Fail Closed rule");
+    assert.ok(agentsRule.includes("Ground before creating"), "AGENTS.md must include Ground Before Creating rule");
+
+    // Stale pinboard (>3 days older than HEAD commit) triggers stale-pinboard note on SessionStart
+    const staleRepo = path.join(tmpBase, "stale-pinboard-repo");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), staleRepo, "--name", "StalePin"], { stdio: "pipe" });
+    execFileSync("git", ["init", "-q"], { cwd: staleRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: staleRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: staleRepo, stdio: "pipe" });
+    execFileSync("git", ["add", "."], { cwd: staleRepo, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: staleRepo, stdio: "pipe" });
+    const pinPath = path.join(staleRepo, "tasks", "pinboard.md");
+    const tenDaysAgo = new Date(Date.now() - 10 * 86400 * 1000);
+    fs.utimesSync(pinPath, tenDaysAgo, tenDaysAgo);
+    const startStale = executeHook({ hookEventName: "SessionStart", cwd: staleRepo }, { runtime: "antigravity", mode: "core" });
+    assert.ok(startStale.injectSteps?.[0]?.systemMessage?.systemMessage?.includes("older") || startStale.injectSteps?.[0]?.systemMessage?.systemMessage?.includes(">3 days behind"), "SessionStart must warn when tasks/pinboard.md is >3 days behind HEAD");
   });
 
   console.log(`\n=== Summary: ${passed} passed ===`);

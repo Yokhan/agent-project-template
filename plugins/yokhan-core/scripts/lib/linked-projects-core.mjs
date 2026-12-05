@@ -346,46 +346,39 @@ export function evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChan
     };
   }
 
-  // One-shot advisory gate for watch-only links (never loops infinitely on the same changed file set)
+  // One-shot advisory gate for watch-only links (at most ONCE per link per session — never re-nags on every subsequent edit)
   if (res.advisoryMatches.length > 0) {
-    const fingerprint = crypto
-      .createHash("sha256")
-      .update(
-        JSON.stringify(
-          res.advisoryMatches.map((m) => ({
-            link: m.linkName,
-            files: m.matchedFiles,
-            total: m.totalMatched,
-          }))
-        )
-      )
-      .digest("hex")
-      .slice(0, 16);
-
     const stateDir = artifactDir
       ? path.join(artifactDir, "scratch")
       : path.join(os.tmpdir(), "yokhan-hooks", crypto.createHash("sha256").update(path.resolve(repoRoot).toLowerCase()).digest("hex").slice(0, 12));
     const statePath = path.join(stateDir, "yokhan_linked_projects_ack.json");
 
+    let promptedLinks = new Set();
     if (fs.existsSync(statePath)) {
       try {
         const prev = JSON.parse(fs.readFileSync(statePath, "utf8"));
-        if (prev.lastFingerprint === fingerprint) {
-          return { action: "noop" };
+        if (Array.isArray(prev.promptedLinks)) {
+          promptedLinks = new Set(prev.promptedLinks);
         }
       } catch {
         // ignore corrupt state
       }
     }
 
+    const freshAdvisories = res.advisoryMatches.filter((m) => !promptedLinks.has(m.linkName));
+    if (freshAdvisories.length === 0) {
+      return { action: "noop" };
+    }
+
+    for (const m of freshAdvisories) promptedLinks.add(m.linkName);
     fs.mkdirSync(path.dirname(statePath), { recursive: true });
     fs.writeFileSync(
       statePath,
-      JSON.stringify({ lastFingerprint: fingerprint, promptedAt: new Date().toISOString() }, null, 2) + "\n",
+      JSON.stringify({ promptedLinks: [...promptedLinks], promptedAt: new Date().toISOString() }, null, 2) + "\n",
       "utf8"
     );
 
-    const lines = res.advisoryMatches.map((m) => {
+    const lines = freshAdvisories.map((m) => {
       const filesPreview = m.matchedFiles.join(", ") + (m.totalMatched > m.matchedFiles.length ? ` (+${m.totalMatched - m.matchedFiles.length} more)` : "");
       return `- [${m.linkName}] -> \`${m.repo}\` (${m.direction}): changed [${filesPreview}]${m.note ? ` — ${m.note}` : ""}`;
     });
@@ -393,9 +386,9 @@ export function evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChan
     return {
       action: "continue",
       reason:
-        "CROSS-PROJECT SYNC CHECK: You modified shared assets/design/contract files watched by linked project(s):\n" +
+        "CROSS-PROJECT SYNC CHECK (one-time per session): You modified shared assets/design/contract files watched by linked project(s):\n" +
         lines.join("\n") +
-        "\nBefore finishing, verify whether references, images, or design-system files in those linked project(s) need to be updated (or explicitly confirm in your final report that no downstream drift occurred).",
+        "\nVerify whether references, images, or design-system files in those linked project(s) need to be updated before finishing.",
     };
   }
 

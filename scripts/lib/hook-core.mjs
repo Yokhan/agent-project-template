@@ -96,8 +96,25 @@ export function readPinboard(repoRoot) {
   try {
     const raw = fs.readFileSync(pinPath, "utf8").trim();
     if (!raw) return "";
-    // Cap injection at 4000 chars so pinboard stays crisp and fast
-    return raw.length > 4000 ? raw.slice(0, 4000) + "\n...(truncated; keep tasks/pinboard.md <= 80 lines)" : raw;
+    let staleNote = "";
+    try {
+      const pinMtimeSec = Math.floor(fs.statSync(pinPath).mtimeMs / 1000);
+      const latestCommitSec = Number(
+        execFileSync("git", ["log", "-1", "--format=%ct"], {
+          cwd: repoRoot,
+          encoding: "utf8",
+          timeout: 1500,
+          stdio: ["ignore", "pipe", "ignore"],
+        }).trim()
+      );
+      if (Number.isFinite(latestCommitSec) && latestCommitSec - pinMtimeSec > 3 * 86400) {
+        staleNote = "NOTE: `tasks/pinboard.md` is >3 days behind the latest commit — ALWAYS prioritize the user's current request and explicit inputs over outdated pinboard Next Steps.\n\n";
+      }
+    } catch {
+      // non-git or no commits
+    }
+    const body = raw.length > 4000 ? raw.slice(0, 4000) + "\n...(truncated; keep tasks/pinboard.md <= 60 lines)" : raw;
+    return staleNote + body;
   } catch {
     return "";
   }
@@ -153,11 +170,13 @@ function snapshotDirtyStats(repoRoot) {
   return snap;
 }
 
+const READ_ONLY_CMD_RE = /^\s*(?:git\s+(?:status|log|diff|show|branch|rev-parse|describe|tag\s+-l)\b|ls\b|dir\b|pwd\b|echo\b|Get-ChildItem\b|Get-Content\b|Select-String\b|Test-Path\b|node\s+(?:-v|--version|--check)\b|python\s+--version\b|gh\s+(?:run\s+(?:list|view|watch)|pr\s+(?:list|view)|issue\s+(?:list|view))\b)/i;
+
 export function initSessionBaseline(repoRoot, artifactDir) {
   const sp = getSessionStatePath(artifactDir);
   if (!sp) return;
   try {
-    const state = { baseline: snapshotDirtyStats(repoRoot), touched: [] };
+    const state = { baseline: snapshotDirtyStats(repoRoot), touched: [], didMutate: false };
     fs.mkdirSync(path.dirname(sp), { recursive: true });
     fs.writeFileSync(sp, JSON.stringify(state) + "\n", "utf8");
   } catch {
@@ -171,11 +190,30 @@ export function ensureSessionBaseline(repoRoot, artifactDir) {
   initSessionBaseline(repoRoot, artifactDir);
 }
 
+export function markSessionCommandMutation(repoRoot, artifactDir, commandLine) {
+  const sp = getSessionStatePath(artifactDir);
+  if (!sp) return;
+  if (READ_ONLY_CMD_RE.test(String(commandLine || ""))) return;
+  try {
+    let state = { baseline: null, touched: [], didMutate: false };
+    if (fs.existsSync(sp)) {
+      state = JSON.parse(fs.readFileSync(sp, "utf8"));
+    } else {
+      state.baseline = snapshotDirtyStats(repoRoot);
+    }
+    state.didMutate = true;
+    fs.mkdirSync(path.dirname(sp), { recursive: true });
+    fs.writeFileSync(sp, JSON.stringify(state) + "\n", "utf8");
+  } catch {
+    // ignore
+  }
+}
+
 export function recordSessionTouchedFiles(repoRoot, artifactDir, targetPaths) {
   const sp = getSessionStatePath(artifactDir);
   if (!sp || !Array.isArray(targetPaths) || targetPaths.length === 0) return;
   try {
-    let state = { baseline: null, touched: [] };
+    let state = { baseline: null, touched: [], didMutate: false };
     if (fs.existsSync(sp)) {
       state = JSON.parse(fs.readFileSync(sp, "utf8"));
     } else {
@@ -187,6 +225,7 @@ export function recordSessionTouchedFiles(repoRoot, artifactDir, targetPaths) {
       if (rel && !rel.startsWith("..")) set.add(rel);
     }
     state.touched = [...set];
+    state.didMutate = true;
     fs.mkdirSync(path.dirname(sp), { recursive: true });
     fs.writeFileSync(sp, JSON.stringify(state) + "\n", "utf8");
   } catch {
@@ -208,12 +247,18 @@ export function getSessionChangedFiles(repoRoot, artifactDir) {
   }
   try {
     const state = JSON.parse(fs.readFileSync(sp, "utf8"));
+    const touched = Array.isArray(state.touched) ? state.touched : [];
+    // If THIS conversation never executed any write/edit/patch or mutating shell command,
+    // never blame it for files edited concurrently by a parent or sibling worker in the same repo!
+    if (!state.didMutate && touched.length === 0) {
+      return [];
+    }
     const baseline = state.baseline || {};
     const changed = new Set();
     for (const [rel, sig] of Object.entries(current)) {
       if (baseline[rel] !== sig) changed.add(rel);
     }
-    for (const rel of state.touched || []) {
+    for (const rel of touched) {
       if (rel && fs.existsSync(path.join(repoRoot, rel))) changed.add(rel);
     }
     return [...changed];
@@ -356,6 +401,7 @@ export function handleCoreEvent(payload) {
       if (!verdict.allow) {
         return { action: "deny", reason: verdict.reason };
       }
+      markSessionCommandMutation(repoRoot, artifactDir, cmd);
       return { action: "allow" };
     }
 

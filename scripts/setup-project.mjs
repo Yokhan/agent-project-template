@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const TEMPLATE_ROOT = path.resolve(__dirname, "..");
-const TEMPLATE_VERSION = "7.2.0";
+const TEMPLATE_VERSION = "7.3.0";
 
 function parseArgs(argv) {
   const pos = [];

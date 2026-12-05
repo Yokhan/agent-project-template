@@ -1,22 +1,31 @@
 ---
 name: russian-copy-editing
-description: Write or edit Russian landing pages, marketing copy, product explanations, emails, posts, and client reports using clear information style, preserved product value, and project brand voice.
+description: Auto-activate for ANY Russian user-facing text — landing headlines, descriptors, UX copy, emails, Telegram DMs, posts, articles, and client reports — INCLUDING when shortening or adjusting copy during CSS/layout work. Grounds in real owner voice samples, 5-step audience value congruence, and Ilyakhov plain language.
 ---
 
-# Russian Copy & Editorial Craft
+# Russian Copy, Value Congruence & Editorial Craft
 
-Use for substantive Russian marketing, product, explanatory, or client communication text. Skip for code-only changes or brief status acknowledgements.
+Use for **every** Russian user-facing headline, subheadline, card descriptor, CTA, DM, post, article, or client report — **including when shortening copy during a CSS/layout tweak**. Never treat product copy as "quick routine" and chop it into robotic filler.
 
-## Principles
+## 1. Ground in Real Voice Samples First (Before Drafting)
 
-1. **Write in the reader's world:** lead with concrete user value, emotion, and outcome — never a dry feature list or generic category clichés that any competitor could claim.
-2. **Preserve supported product value:** when shortening copy, keep the real differentiators, proof, and reader action intact. Never invent facts, metrics, reviews, or unverified claims.
-3. **Respect product boundaries & timing:**
-   - Do not spoil core product surprises or mechanics on public landing pages unless explicitly asked.
-   - Check seasonal/calendar relevance (do not write "end of December" copy in November).
-   - Check the project's voice guide (`project-*voice*` skill if present) and typographic bans (e.g., em-dash limits).
-4. **Clean Russian syntax:** active verbs, concrete actors, short scannable paragraphs, zero corporate speak ("инновационное решение нового поколения"), zero English calques.
-5. **Client work reports:** default to `Что было -> Что стало -> Что это даёт -> Что дальше / риски`.
-6. **Optional primary writing library:** if the user explicitly wants deep Ilyakhov editorial grounding (or for flagship landing pages/articles), query the optional local store without blocking if absent:
-   `node scripts/tpl.mjs writing-library status` / `search "<topic>"` / `read <source>`.
-7. **Independent edit for flagship copy:** for high-stakes landing pages or campaigns, pass the exact draft + facts to a fresh read-only reviewer subagent (`Model: "flash"`) to catch weak hooks, repetition, or drifted claims.
+1. **Read real examples of how the owner actually writes** (e.g., `*-replies-kb.json`, `project-*voice*` skill, or already-accepted copy in the repo) — do **not** read only abstract prescriptive rulebooks and output stiff corporate templates.
+2. Check project typographic and product boundaries (em-dash bans, spoiler rules, calendar relevance).
+
+## 2. 5-Step Value Congruence Check (Before Writing Offers / Slides / Cards)
+
+1. **Segment & Entry Point:** who is reading this exact block?
+2. **Life Value (Reader's World):** lead with the real outcome in the person's life — never internal process jargon or a dry feature dump.
+3. **Real Barrier:** address why they haven't solved it yet (time, overload, friction, skepticism).
+4. **Congruent Mechanism:** the subheadline/descriptor MUST prove **the exact promise in the H1** — never glue a random unrelated feature under a headline, and never invent unshipped automation.
+5. **Preserve Supported Value When Shortening:** when trimming text to fit a viewport/height, cut repetition and scaffolding first — **never** strip concrete differentiators or proof into generic fluff.
+
+## 3. Ilyakhov Plain Language & Anti-Spam Rules
+
+- **Zero pseudo-scientific / corporate jargon:** replace medical/marketing bird-language with concrete human Russian (*«в суставной смазке лопаются пузырьки газа»*, not *«кавитация синовиальной жидкости»*; zero *«инновационное решение нового поколения»*).
+- **First sentence = verdict/value:** no warm-up fluff; keep paragraphs scannable (2–3 lines max).
+- **Atomic lists (1 bullet = 1 entity):** never glue two distinct options into one bullet with «или»; start action lists with active imperative verbs.
+- **Telegram / Messenger DMs:** write like a real human friend — never newsletter walls with emoji-terminated lines or raw spammy `https://.../buy?promo=...` links; verify Open Graph (`og:image`, `og:title`) before sharing links, and wrap promo codes in copyable inline code (`` `CODE` ``).
+- **Client work reports:** default to `Что было -> Что стало -> Что это даёт -> Что дальше / риски`.
+- **Optional primary writing library:** `node ~/.yokhan-agent/scripts/tpl.mjs writing-library status|search|read` (non-blocking if absent).
+- **Independent edit for flagship copy:** pass high-stakes landing/campaign drafts + facts to a fresh read-only reviewer subagent (`Model: "flash"`).

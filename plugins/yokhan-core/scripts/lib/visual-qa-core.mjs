@@ -4,15 +4,28 @@ import { execFileSync } from "node:child_process";
 import { resolveRepoRoot, getSessionChangedFiles } from "./hook-core.mjs";
 
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+const IGNORED_PREVIEW_RE = /(?:^|[_-])(?:preview|sheet|board|compare|comparison|proof|grid|contact|before|after|composite|diff|mockup|collage|screenshot|screen)(?:[_.-]|$)/i;
 const UI_EXTS = new Set([".css", ".scss", ".tsx", ".jsx", ".vue", ".svelte", ".html"]);
 
 const DEFAULT_AXES = [
-  "Proportions & Composition: matches reference proportions, framing, and scale grid (no squashed/cropped elements).",
+  "User Keep-List & Constraints Match: preserves every frozen input (pose/camera, architecture, chosen assets, palette, no unrequested mutations).",
+  "Proportions & Real Code Geometry: matches reference proportions and real production dimensions (not a guessed mockup).",
+  "Directional Lighting & Surface Quality: clear 3D form lighting (no flat +Z cardboard washout, noisy brick grain, or glossy CGI soap blur).",
   "Anatomy & Artifacts: no extra/fused limbs, broken text, wrong facing direction, or visual glitches.",
   "Background & Edges: clean edges, zero color-bleed/white/purple cutout halos, zero unwanted shadows.",
-  "Style & Brand Lock: strictly matches project visual DNA and palette (zero foreign trademarks or off-style drift).",
   "Live-Use Fit: reads clearly at real desktop and mobile sizes without clipping or visual clutter.",
 ];
+
+function hasCustomWorkspaceVisualQaHook(repoRoot) {
+  const hp = path.join(repoRoot, ".agents", "hooks.json");
+  if (!fs.existsSync(hp)) return false;
+  try {
+    const raw = fs.readFileSync(hp, "utf8");
+    return /enforce-asset-critical-qa|asset-critical-qa/i.test(raw);
+  } catch {
+    return false;
+  }
+}
 
 export function normPath(p) {
   if (!p || typeof p !== "string") return "";
@@ -78,6 +91,7 @@ function listTopLevelImages(artifactDir) {
       }
       if (!ent.isFile()) continue;
       if (!IMAGE_EXTS.has(path.extname(ent.name).toLowerCase())) continue;
+      if (IGNORED_PREVIEW_RE.test(ent.name)) continue;
       try {
         const st = fs.statSync(full);
         out[normPath(full)] = { path: full, name: ent.name, mtimeMs: st.mtimeMs, size: st.size };
@@ -221,6 +235,11 @@ export function handleVisualQaEvent(payload, options = {}) {
   const artifactDir = String(payload?.artifactDirectoryPath || "");
   const verdictCmd = options.verdictCli || "node scripts/asset-qa-verdict.mjs";
 
+  // Yield cleanly if the workspace already runs its own project-specific asset-critical-qa hook (prevents dual verdict hoops)
+  if (hasCustomWorkspaceVisualQaHook(repoRoot)) {
+    return { action: eventName === "PreToolUse" ? "allow" : "noop" };
+  }
+
   // 1. Style-DNA PreToolUse guard (only when contract file exists!)
   if (eventName === "PreToolUse") {
     const tc = payload?.toolCall || {};
@@ -357,10 +376,10 @@ export function handleVisualQaEvent(payload, options = {}) {
       "New generated image(s):",
       ...unprompted.map((u) => `- \`${u.path}\``),
       "",
-      "1. Open EVERY image via `read_file` and inspect critically (assume defects exist until disproved):",
+      "1. Open EVERY generated asset via `read_file` and inspect critically against the user's Keep-List & reference (assume defects exist until disproved):",
       ...axes.map((a) => `   - ${a}`),
-      "2. For key/hero assets, consider a fresh `visual-critic` subagent (`Model: \"flash\"`) comparing reference vs output.",
-      "3. Record verdict before wiring or replying:",
+      "2. After ANY user rejection (or for hero banners/key art), spawn a fresh read-only `visual-critic` (`TypeName: \"research\"`, `Model: \"flash\"`) — author self-approval is forbidden.",
+      "3. Record an honest verdict before wiring or replying (NEVER strip real defects into `--defects none` to bypass a gate):",
       `   ${verdictCmd} --state "${getQaStatePath(artifactDir)}" --file "${sample}" --verdict PASS|FAIL|ESCALATE_USER --defects "<none or exact defects>" --fix "<correction if FAIL>"`,
     ].join("\n");
     return { action: "inject", message: msg };
