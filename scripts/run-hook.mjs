@@ -62,6 +62,7 @@ function normalizePayload(rawPayload, runtime, cliEvent = "") {
     workspacePaths: rawPayload.workspacePaths || [rawPayload.cwd || process.cwd()],
     transcriptPath: rawPayload.transcript_path || rawPayload.transcriptPath || "",
     artifactDirectoryPath: rawPayload.artifactDirectoryPath || "",
+    sessionId: rawPayload.session_id || rawPayload.sessionId || "",
     terminationReason: rawPayload.terminationReason || "NO_TOOL_CALL",
     continuationActive: Boolean(rawPayload.stop_hook_active || rawPayload.continuationActive),
     toolCall: toolName ? { name: toolName, args: toolArgs } : rawPayload.toolCall,

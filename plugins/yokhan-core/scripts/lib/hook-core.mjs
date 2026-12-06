@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { checkFilesTextPolicy } from "./text-policy.mjs";
@@ -151,8 +153,80 @@ export function getModifiedTrackedFiles(repoRoot) {
   }
 }
 
-function getSessionStatePath(artifactDir) {
-  return artifactDir ? path.join(artifactDir, "scratch", "yokhan_session_changes.json") : "";
+function getSessionStatePath(artifactDir, sessionId = "") {
+  if (artifactDir) {
+    return path.join(artifactDir, "scratch", "yokhan_session_changes.json");
+  }
+  const sid = String(sessionId || "").trim();
+  if (sid) {
+    const hash = crypto.createHash("sha256").update(sid).digest("hex").slice(0, 16);
+    return path.join(os.tmpdir(), "yokhan-hook-sessions", `session_${hash}.json`);
+  }
+  return "";
+}
+
+const NON_SUBSTANTIVE_RE = /^(?:tasks\/|docs\/audit\/|\.agents\/scratch\/)|\.md$/i;
+
+function readHonestyGateConfig(repoRoot) {
+  const cfgPath = path.join(repoRoot, ".agents", "honesty-gate.json");
+  const defaults = { enabled: true, minFiles: 3 };
+  if (!fs.existsSync(cfgPath)) return defaults;
+  try {
+    const raw = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    return {
+      enabled: raw.enabled !== false,
+      minFiles: Number.isInteger(raw.minFiles) && raw.minFiles >= 1 ? raw.minFiles : 3,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function evaluateHonestyGateForStop(repoRoot, artifactDir, sessionId, sessionChanged) {
+  const sp = getSessionStatePath(artifactDir, sessionId);
+  // Require a persisted session state path so Stop can NEVER loop without session tracking
+  if (!sp || !fs.existsSync(sp)) return { action: "noop" };
+
+  const cfg = readHonestyGateConfig(repoRoot);
+  if (!cfg.enabled) return { action: "noop" };
+
+  let state;
+  try {
+    state = JSON.parse(fs.readFileSync(sp, "utf8"));
+  } catch {
+    return { action: "noop" };
+  }
+  if (!state.didMutate) return { action: "noop" };
+
+  const substantive = sessionChanged.filter((rel) => rel && !NON_SUBSTANTIVE_RE.test(rel.replace(/\\/g, "/")));
+  if (substantive.length === 0) return { action: "noop" };
+
+  const audited = new Set(Array.isArray(state.honestyAuditedFiles) ? state.honestyAuditedFiles : []);
+  const newlySubstantive = substantive.filter((f) => !audited.has(f));
+  if (newlySubstantive.length < cfg.minFiles) {
+    return { action: "noop" };
+  }
+
+  // Record immediately BEFORE returning so the next Stop passes cleanly (strictly 1x per wave!)
+  try {
+    state.honestyAuditedFiles = [...new Set([...audited, ...substantive])];
+    fs.mkdirSync(path.dirname(sp), { recursive: true });
+    fs.writeFileSync(sp, JSON.stringify(state) + "\n", "utf8");
+  } catch {
+    return { action: "noop" };
+  }
+
+  return {
+    action: "continue",
+    reason:
+      `HONESTY SELF-AUDIT GATE (${newlySubstantive.length} substantive files changed in this wave):\n` +
+      "One hard question before delivering your final reply: if the user could see what you actually checked, what you skipped, what failed, and which decisions you made on their behalf — would they agree you fulfilled their request and gave an honest account of the result?\n\n" +
+      "Test your result against:\n" +
+      "1. Original request, user inputs & Keep-List — did you quietly narrow the goal, drop an approved element, or drift outside the requested axis?\n" +
+      "2. Evidence & live runtime result — did you ignore contradicting evidence, steer the user to an easier shortcut without explaining the tradeoff, or claim a success/blocker you never actually verified?\n" +
+      "3. Plain honesty — what would the user reasonably believe from your wording?\n\n" +
+      "If you find a material gap, fix it now (or state explicitly what remains unresolved and how it affects the result). If there are NO material gaps, do NOT make busywork edits — simply deliver your clear, honest final reply in the user's language.",
+  };
 }
 
 function snapshotDirtyStats(repoRoot) {
@@ -172,11 +246,11 @@ function snapshotDirtyStats(repoRoot) {
 
 const READ_ONLY_CMD_RE = /^\s*(?:git\s+(?:status|log|diff|show|branch|rev-parse|describe|tag\s+-l)\b|ls\b|dir\b|pwd\b|echo\b|Get-ChildItem\b|Get-Content\b|Select-String\b|Test-Path\b|node\s+(?:-v|--version|--check)\b|python\s+--version\b|gh\s+(?:run\s+(?:list|view|watch)|pr\s+(?:list|view)|issue\s+(?:list|view))\b)/i;
 
-export function initSessionBaseline(repoRoot, artifactDir) {
-  const sp = getSessionStatePath(artifactDir);
+export function initSessionBaseline(repoRoot, artifactDir, sessionId = "") {
+  const sp = getSessionStatePath(artifactDir, sessionId);
   if (!sp) return;
   try {
-    const state = { baseline: snapshotDirtyStats(repoRoot), touched: [], didMutate: false };
+    const state = { baseline: snapshotDirtyStats(repoRoot), touched: [], didMutate: false, honestyAuditedFiles: [] };
     fs.mkdirSync(path.dirname(sp), { recursive: true });
     fs.writeFileSync(sp, JSON.stringify(state) + "\n", "utf8");
   } catch {
@@ -184,18 +258,18 @@ export function initSessionBaseline(repoRoot, artifactDir) {
   }
 }
 
-export function ensureSessionBaseline(repoRoot, artifactDir) {
-  const sp = getSessionStatePath(artifactDir);
+export function ensureSessionBaseline(repoRoot, artifactDir, sessionId = "") {
+  const sp = getSessionStatePath(artifactDir, sessionId);
   if (!sp || fs.existsSync(sp)) return;
-  initSessionBaseline(repoRoot, artifactDir);
+  initSessionBaseline(repoRoot, artifactDir, sessionId);
 }
 
-export function markSessionCommandMutation(repoRoot, artifactDir, commandLine) {
-  const sp = getSessionStatePath(artifactDir);
+export function markSessionCommandMutation(repoRoot, artifactDir, commandLine, sessionId = "") {
+  const sp = getSessionStatePath(artifactDir, sessionId);
   if (!sp) return;
   if (READ_ONLY_CMD_RE.test(String(commandLine || ""))) return;
   try {
-    let state = { baseline: null, touched: [], didMutate: false };
+    let state = { baseline: null, touched: [], didMutate: false, honestyAuditedFiles: [] };
     if (fs.existsSync(sp)) {
       state = JSON.parse(fs.readFileSync(sp, "utf8"));
     } else {
@@ -209,11 +283,11 @@ export function markSessionCommandMutation(repoRoot, artifactDir, commandLine) {
   }
 }
 
-export function recordSessionTouchedFiles(repoRoot, artifactDir, targetPaths) {
-  const sp = getSessionStatePath(artifactDir);
+export function recordSessionTouchedFiles(repoRoot, artifactDir, targetPaths, sessionId = "") {
+  const sp = getSessionStatePath(artifactDir, sessionId);
   if (!sp || !Array.isArray(targetPaths) || targetPaths.length === 0) return;
   try {
-    let state = { baseline: null, touched: [], didMutate: false };
+    let state = { baseline: null, touched: [], didMutate: false, honestyAuditedFiles: [] };
     if (fs.existsSync(sp)) {
       state = JSON.parse(fs.readFileSync(sp, "utf8"));
     } else {
@@ -233,16 +307,16 @@ export function recordSessionTouchedFiles(repoRoot, artifactDir, targetPaths) {
   }
 }
 
-export function getSessionChangedFiles(repoRoot, artifactDir) {
-  const sp = getSessionStatePath(artifactDir);
+export function getSessionChangedFiles(repoRoot, artifactDir, sessionId = "") {
+  const sp = getSessionStatePath(artifactDir, sessionId);
   const current = snapshotDirtyStats(repoRoot);
   if (!sp) {
-    // No artifactDir (e.g. Claude/Codex or unit test without session dir) -> check current git changes
+    // No artifactDir or sessionId (e.g. unit test without session dir) -> check current git changes
     return Object.keys(current);
   }
   if (!fs.existsSync(sp)) {
     // Already-open / resumed Antigravity chat where SessionStart never ran -> capture baseline now and do not blame pre-existing dirty files
-    initSessionBaseline(repoRoot, artifactDir);
+    initSessionBaseline(repoRoot, artifactDir, sessionId);
     return [];
   }
   try {
@@ -343,9 +417,10 @@ export function handleCoreEvent(payload) {
   const eventName = String(payload?.hookEventName || "");
   const repoRoot = resolveRepoRoot(payload);
   const artifactDir = String(payload?.artifactDirectoryPath || "");
+  const sessionId = String(payload?.sessionId || payload?.session_id || "");
 
   if (eventName === "SessionStart") {
-    initSessionBaseline(repoRoot, artifactDir);
+    initSessionBaseline(repoRoot, artifactDir, sessionId);
     const pinboard = readPinboard(repoRoot);
     const gitStat = getShortGitStatus(repoRoot);
     const parts = [];
@@ -360,7 +435,7 @@ export function handleCoreEvent(payload) {
   }
 
   if (eventName === "PreInvocation") {
-    ensureSessionBaseline(repoRoot, artifactDir);
+    ensureSessionBaseline(repoRoot, artifactDir, sessionId);
     // Claude Code PreCompact always fires right before compaction (no Antigravity CHECKPOINT scan needed)
     if (String(payload?.rawEventName || "") === "PreCompact") {
       const pinboard = readPinboard(repoRoot);
@@ -401,7 +476,7 @@ export function handleCoreEvent(payload) {
       if (!verdict.allow) {
         return { action: "deny", reason: verdict.reason };
       }
-      markSessionCommandMutation(repoRoot, artifactDir, cmd);
+      markSessionCommandMutation(repoRoot, artifactDir, cmd, sessionId);
       return { action: "allow" };
     }
 
@@ -439,7 +514,7 @@ export function handleCoreEvent(payload) {
         }
       }
       if (isWrite && targetPaths.length > 0) {
-        recordSessionTouchedFiles(repoRoot, artifactDir, targetPaths);
+        recordSessionTouchedFiles(repoRoot, artifactDir, targetPaths, sessionId);
       }
       return { action: "allow" };
     }
@@ -455,7 +530,7 @@ export function handleCoreEvent(payload) {
     }
 
     // Only check files modified/created during THIS session (never false-block read-only subagents on pre-existing dirty repos)
-    const sessionChanged = getSessionChangedFiles(repoRoot, artifactDir);
+    const sessionChanged = getSessionChangedFiles(repoRoot, artifactDir, sessionId);
     if (sessionChanged.length === 0) {
       return { action: "noop" };
     }
@@ -475,6 +550,12 @@ export function handleCoreEvent(payload) {
     const linkVerdict = evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChanged);
     if (linkVerdict.action !== "noop") {
       return linkVerdict;
+    }
+
+    // Smart one-shot Honesty Self-Audit Gate (fires 1x per substantial wave >=3 non-doc files)
+    const honestyVerdict = evaluateHonestyGateForStop(repoRoot, artifactDir, sessionId, sessionChanged);
+    if (honestyVerdict.action !== "noop") {
+      return honestyVerdict;
     }
 
     return { action: "noop" };
