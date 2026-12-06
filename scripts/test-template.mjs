@@ -33,7 +33,7 @@ function test(name, fn) {
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "apt-v7-test-"));
 
 try {
-  console.log("=== Running agent-project-template v7.3.2 Test Suite ===");
+  console.log("=== Running agent-project-template v7.3.3 Test Suite ===");
 
   // 1. Setup project bootstrap smoke (--standalone mode)
   const projDir = path.join(tmpBase, "demo-app");
@@ -771,8 +771,8 @@ try {
     assert.ok(startStale.injectSteps?.[0]?.systemMessage?.systemMessage?.includes("older") || startStale.injectSteps?.[0]?.systemMessage?.systemMessage?.includes(">3 days behind"), "SessionStart must warn when tasks/pinboard.md is >3 days behind HEAD");
   });
 
-  // 21. v7.3.2 Honesty Self-Audit Gate: silent on small/docs/read-only edits, fires once per >=3 substantive file wave, supports per-project disable
-  test("v7.3.2 Honesty Self-Audit Gate stays silent on small/docs edits, fires once per >=3 substantive file wave, and respects config", () => {
+  // 21. v7.3.3 Honesty Self-Audit Gate: silent on small/docs/read-only edits (<=4 files), fires once per >=5 substantive file wave, supports per-project config
+  test("v7.3.3 Honesty Self-Audit Gate stays silent on small/docs edits (<=4 files), fires once per >=5 file wave, and respects config", () => {
     const hRepo = path.join(tmpBase, "honesty-gate-repo");
     const hArt = path.join(tmpBase, "artifacts-honesty");
     fs.mkdirSync(hArt, { recursive: true });
@@ -785,9 +785,9 @@ try {
 
     executeHook({ hookEventName: "SessionStart", cwd: hRepo, artifactDirectoryPath: hArt }, { runtime: "antigravity", mode: "core" });
 
-    // 1) Docs/tasks-only edits (even 4 files) -> silent {}
+    // 1) Docs/tasks-only edits (even 6 files) -> silent {}
     fs.mkdirSync(path.join(hRepo, "docs"), { recursive: true });
-    for (const rel of ["docs/a.md", "docs/b.md", "docs/c.md", "tasks/notes.txt"]) {
+    for (const rel of ["docs/a.md", "docs/b.md", "docs/c.md", "docs/d.md", "docs/e.md", "tasks/notes.txt"]) {
       const abs = path.join(hRepo, rel);
       fs.writeFileSync(abs, "clean\n", "utf8");
       executeHook({ hookEventName: "PreToolUse", cwd: hRepo, artifactDirectoryPath: hArt, toolCall: { name: "write_file", args: { Path: abs } } }, { runtime: "antigravity", mode: "core" });
@@ -798,9 +798,9 @@ try {
       "Docs/tasks-only edits must not trigger Honesty Gate"
     );
 
-    // 2) Small code edit (2 files) -> silent {}
+    // 2) Routine code edit (4 files) -> silent {}
     fs.mkdirSync(path.join(hRepo, "src"), { recursive: true });
-    for (const f of ["a.ts", "b.ts"]) {
+    for (const f of ["a.ts", "b.ts", "c.ts", "d.ts"]) {
       const abs = path.join(hRepo, "src", f);
       fs.writeFileSync(abs, `export const ${f[0]} = 1;\n`, "utf8");
       executeHook({ hookEventName: "PreToolUse", cwd: hRepo, artifactDirectoryPath: hArt, toolCall: { name: "write_file", args: { Path: abs } } }, { runtime: "antigravity", mode: "core" });
@@ -808,13 +808,13 @@ try {
     assert.deepEqual(
       executeHook({ hookEventName: "Stop", cwd: hRepo, artifactDirectoryPath: hArt, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" }),
       {},
-      "Small 2-file edit must not trigger Honesty Gate"
+      "Routine 4-file edit must not trigger Honesty Gate"
     );
 
-    // 3) 3rd substantive file -> triggers ONCE, second Stop passes cleanly {}
-    const cFile = path.join(hRepo, "src", "c.ts");
-    fs.writeFileSync(cFile, "export const c = 3;\n", "utf8");
-    executeHook({ hookEventName: "PreToolUse", cwd: hRepo, artifactDirectoryPath: hArt, toolCall: { name: "write_file", args: { Path: cFile } } }, { runtime: "antigravity", mode: "core" });
+    // 3) 5th substantive file -> triggers ONCE, second Stop passes cleanly {}
+    const eFile = path.join(hRepo, "src", "e.ts");
+    fs.writeFileSync(eFile, "export const e = 5;\n", "utf8");
+    executeHook({ hookEventName: "PreToolUse", cwd: hRepo, artifactDirectoryPath: hArt, toolCall: { name: "write_file", args: { Path: eFile } } }, { runtime: "antigravity", mode: "core" });
     const gate1 = executeHook({ hookEventName: "Stop", cwd: hRepo, artifactDirectoryPath: hArt, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" });
     assert.equal(gate1.decision, "continue");
     assert.ok(gate1.reason.includes("HONESTY SELF-AUDIT GATE"));
@@ -824,10 +824,10 @@ try {
     const gate1After = executeHook({ hookEventName: "Stop", cwd: hRepo, artifactDirectoryPath: hArt, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" });
     assert.deepEqual(gate1After, {}, "Honesty Gate must fire strictly once per wave");
 
-    // 4) New wave of 3 more substantive files -> fires once again; disabled via .agents/honesty-gate.json -> silent {}
-    for (const f of ["d.ts", "e.ts", "f.ts"]) {
+    // 4) New wave of 5 more substantive files -> fires once again
+    for (const f of ["f.ts", "g.ts", "h.ts", "i.ts", "j.ts"]) {
       const abs = path.join(hRepo, "src", f);
-      fs.writeFileSync(abs, `export const ${f[0]} = 4;\n`, "utf8");
+      fs.writeFileSync(abs, `export const ${f[0]} = 6;\n`, "utf8");
       executeHook({ hookEventName: "PreToolUse", cwd: hRepo, artifactDirectoryPath: hArt, toolCall: { name: "write_file", args: { Path: abs } } }, { runtime: "antigravity", mode: "core" });
     }
     const gate2 = executeHook({ hookEventName: "Stop", cwd: hRepo, artifactDirectoryPath: hArt, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" });
@@ -836,9 +836,9 @@ try {
 
     // 5) Project opt-out config disables gate cleanly
     fs.writeFileSync(path.join(hRepo, ".agents", "honesty-gate.json"), JSON.stringify({ enabled: false }) + "\n", "utf8");
-    for (const f of ["g.ts", "h.ts", "i.ts"]) {
+    for (const f of ["k.ts", "l.ts", "m.ts", "n.ts", "o.ts"]) {
       const abs = path.join(hRepo, "src", f);
-      fs.writeFileSync(abs, `export const ${f[0]} = 5;\n`, "utf8");
+      fs.writeFileSync(abs, `export const ${f[0]} = 7;\n`, "utf8");
       executeHook({ hookEventName: "PreToolUse", cwd: hRepo, artifactDirectoryPath: hArt, toolCall: { name: "write_file", args: { Path: abs } } }, { runtime: "antigravity", mode: "core" });
     }
     assert.deepEqual(

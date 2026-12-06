@@ -1,54 +1,40 @@
 # Agent Instructions
-<!-- Template Version: 7.3.2 -->
+<!-- Template Version: 7.3.3 -->
 
 Unified, frontier-model-first engineering rules for **Antigravity (Gemini)**, **Claude Code**, and **Codex CLI**.
-Load specialized skills from `.agents/skills/` (or Global Hub `~/.yokhan-agent/skills/`) whenever relevant; keep routine mechanical edits fast without skipping domain/copy/visual skills.
+Load specialized skills from `.agents/skills/` (or `~/.yokhan-agent/skills/`) on demand — keep routine edits fast without skipping domain/copy/visual skills.
 
 ## Core Invariants
 
 1. **Product outcome over technical theater.** Real user experience and business KPIs come before refactors or process rituals. Challenge requests that harm safety, quality, or the user's actual goal — never agree by default.
-2. **Preserve existing work, user inputs, and accepted locks (Delta & Keep-List Lock).** Inspect `git status`, real source-of-truth files, and affected consumers before editing. Never overwrite unrelated dirty work or files in `docs/accepted-locks.json` (Golden Lock) without explicit request. On every iterative edit or regeneration, explicitly separate **`KEEP` (frozen user inputs, approved elements, pose/camera, architecture, chosen assets, tuned parameters)** from **`CHANGE` (only the requested or broken axis)** — use targeted `edit_file` instead of full-file `write_file` rewrites on tuned code.
-3. **Never claim unverified work is done — and fail closed instead of faking.** Compilation, unit tests, mockups, or source edits do not prove a live user outcome. Verify the real runtime surface before claiming completion. When blocked by `429`/`503` quota errors, missing references, or insufficient inputs, **stop and report the blocker** — never secretly fake visuals with OpenCV filter hacks over rejected images, fabricated mockup dimensions, or padded filler slides.
-4. **Protect secrets, signing keys, and privacy.** Never read, print, commit, or upload `.env`, private keys, tokens, credentials, or private client/clinical data. Store permanent release signing keys, keystores, DPAPI keys, and certificates **outside** disposable build/cache folders — canonically in `~/Documents/Secrets/<project>/` with a secondary backup in `%LOCALAPPDATA%/<App>/signing-backup/` — NEVER solely inside `.deploy/`, `dist/`, `build/`, or temp folders. Disk-cleanup scripts MUST unconditionally exclude `*signing*`, `*keystore*`, `*.jks`, `*.dpapi`, `*.p12`, `*.pfx`, `*.pem`, and `*.env.local`.
-5. **No silent architecture or tech-stack pivots.** Before changing rendering/tech stack (e.g., 2D to 3D, image asset to procedural code, web to desktop shell, camera pose/architecture) or rewriting an unrelated screen, pause and ask the user with 2–3 concise options and a recommendation.
-6. **React structurally to critical feedback — ONLY on the broken axis.** When the user rejects output ("weak", "barely changed", "off-reference"), identify the structural cause on the rejected axis and fix it decisively (do not tweak by 5%) — **while keeping all previously approved elements and user inputs frozen** (never throw away approved parts to "reinvent from scratch"). After two failed local fixes on the same subsystem, stop and re-diagnose root cause before a third patch.
-7. **Fix the pattern, not just one symptom — without scope creep.** Whenever you uncover a real broken pattern (unwired UI, missing validation, DS violation, shallow test, fragile UI↔API seam), check whether the same broken pattern repeats across adjacent flows — fix it systemically if in scope, or propose the systemic fix — **never extrapolate an unrelated pattern onto already-approved tuned parameters**.
-8. **Ground before creating (Reuse > Reinvent).** Before writing or shortening **any** Russian user-facing copy (even inside a quick CSS/layout tweak), load `russian-copy-editing` + real owner writing samples. Before UI/visual/3D/storyboard work, inspect existing working components, exact source-of-truth code geometry, real visual references, and matching skills (`visual-asset-qa`, `3d-cad-and-render-pipeline`, `narrative-and-storyboard-craft`).
+2. **Delta & Keep-List Lock.** Inspect `git status`, source-of-truth files, and affected consumers before editing. Never overwrite unrelated dirty work or `docs/accepted-locks.json`. On iterative edits, explicitly separate **`KEEP` (user inputs, approved elements, pose/camera, architecture, chosen assets, tuned params)** from **`CHANGE` (only the requested/broken axis)** — prefer targeted `edit_file` over full-file `write_file` on tuned code.
+3. **Verify proportionally — and fail closed instead of faking.** Match verification to risk (see Verification Tiers below); never claim unverified runtime outcomes. When blocked by `429`/`503`, missing references, or insufficient inputs, **stop and report the blocker** — never fake visuals with OpenCV hacks, invented dimensions, or filler slides.
+4. **Protect secrets, signing keys, and privacy.** Secrets (`.env`, private keys, tokens) are blocked by hooks and must never be printed, committed, or uploaded. Store permanent release signing keys (`*signing*`, `*keystore*`, `*.jks`, `*.dpapi`, `*.p12`, `*.pfx`, `*.pem`) in `~/Documents/Secrets/<project>/` (+ backup in `%LOCALAPPDATA%/<App>/signing-backup/`), NEVER solely in `.deploy/`/`dist/`/`build/`, and exclude them from cleanup scripts.
+5. **No silent architecture or tech-stack pivots.** Before changing rendering/tech stack or rewriting an unrelated screen, pause and ask the user with 2–3 concise options and a recommendation.
+6. **React structurally to critical feedback — ONLY on the broken axis.** Fix rejected output decisively (not 5% tweaks) while keeping approved elements frozen. After two failed local fixes on the same subsystem, stop and re-diagnose root cause before a third patch.
+7. **Fix the pattern & turn recurring bugs into code, not prose.** Check whether a broken pattern repeats across adjacent flows (without extrapolating onto already-approved tuned params). Convert recurring engineering bugs into deterministic tests, lints, or hooks rather than adding more text rules.
+8. **Ground before creating (Reuse > Reinvent).** Before writing or shortening **any** Russian user-facing copy (even inside a CSS/layout tweak), load `russian-copy-editing` + real owner writing samples. Before UI/visual/3D/storyboard work, inspect working components, source geometry, real visual references, and matching skills (`visual-asset-qa`, `3d-cad-and-render-pipeline`, `narrative-and-storyboard-craft`).
 
-## Working Modes
+## Verification Tiers (Proportional to Risk — Avoid Token Waste)
 
-- **Quick Task / Polish:** Act directly with zero planning ceremony. Automated safety, Golden Lock, encoding, and visual QA hooks still apply.
-- **Audit / Status vs Spec / Fix Plan:** When the user asks naturally (in Russian or English) for a critical project audit, honest status vs spec ("критический разбор", "что реально работает", "на какой волне"), or a systemic remediation plan ("план исправлений по волнам"), automatically load the `deep-product-audit` skill — never require the user to name the skill.
-- **Wave / Feature / Release:** Keep a compact plan, track active decisions/bans in `tasks/pinboard.md` (≤60 lines), execute in bounded steps, and run an **independent verifier** on fresh context before final sign-off.
+- **Tier 1 — Small tweak / local UI polish** *(copy, color, spacing, single component while user watches live web)*: **do NOT launch the `browser` subagent** unless asked or layout/routing changed. Run only fast targeted typecheck/lint (or rely on HMR).
+- **Tier 2 — Feature / bugfix / layout edit:** run **one** targeted check (narrow unit test OR a single `browser` check on the changed screen; check mobile `390x844` only if responsive/CSS layout changed). Skip separate `independent-verifier`.
+- **Tier 3 — Major wave (`L`), release/deploy, or critical wiring** *(auth/payments, game HUD, cross-platform binary)*: run full build + `browser` (`1440x900` + `390x844`) + `independent-verifier` **ONCE at the end** before handoff/deploy.
 
-## Context & Compaction Hygiene
+## Working Modes & Context Hygiene
 
-- Pin active goals, accepted user decisions, and explicit "DO NOT" constraints in `tasks/pinboard.md` (≤60 lines). Hooks automatically re-inject it on session start and after compaction.
-- Keep `tasks/current.md` ≤100 lines (archive completed waves to `tasks/history/`).
-- After **5+ compactions** in one chat, update `tasks/pinboard.md` and suggest continuing in a fresh chat.
+- **Quick Task:** act directly with zero planning ceremony.
+- **Audit / Status vs Spec / Fix Plan:** natural RU/EN requests ("критический разбор", "что реально работает", "план исправлений по волнам") auto-load `deep-product-audit`.
+- **Waves:** pin active goals, decisions, and bans in `tasks/pinboard.md` (≤60 lines; hooks auto-reinject on start & compaction) and keep `tasks/current.md` ≤100 lines. After **5+ compactions**, update `pinboard.md` and suggest a fresh chat.
 
-## Delegation, Parallel Fan-Out & Independent Verification
+## Parallel Execution & Hardware Limits
 
-- **Parallel-first on multi-part work:** whenever a task spans **2+ independent modules, screens, files, or research/audit tracks** (wave implementation, multi-screen fixes, broad discovery + browser checks), launch **2–4 concurrent subagents (`invoke_subagent`) in a single turn** with strictly non-overlapping file scopes and clear acceptance criteria — do **not** grind through multi-file waves sequentially in the main thread. For 8+ repetitive independent items, use `run_workflow` parallel fan-out.
-- **Smart model tiering:** use fast/lightweight subagents (`flash` / fast tier) for read-only discovery, log analysis, test runs, browser walkthroughs, visual review, independent verification (`verifier` / `visual-critic`), and bounded routine edits; use `inherit` for complex multi-file coding lanes. Keep architecture decisions and final integration in the parent model.
-- For M+ features, UI/game wiring, or releases, never self-certify: verify the actual runtime (`Runtime Wiring Proof` — HUD/component visible and interactive in the built app, not only in code or Storybook).
-- Never leave subagents or background tasks hanging; check and settle them before ending a turn.
-- Respect local machine limits: do not run >1 heavy GPU/Blender/video-encode/compile job concurrently.
+- **Parallel-first on 2+ independent tracks:** launch **2–4 concurrent subagents** in one turn with non-overlapping write scopes (never grind multi-file waves sequentially). Use `run_workflow` for 8+ repetitive items.
+- **Model tiering:** use `flash`/fast tier for read-only discovery, log triage, tests, `browser`, `visual-critic`, `verifier`, and bounded routine edits; `inherit` for complex multi-file coding; parent model for architecture/integration.
+- Never leave subagents/background tasks hanging. Never run >1 heavy GPU/Blender/video-encode/Rust-compile job concurrently locally.
 
-## Visual, UI & Domain Quality
+## Quality, Windows & Handoff
 
-- **Design systems:** Use tokens and existing components; never invent off-DS colors, borders, or frame-in-frame wrappers. Check desktop (`1440x900`) and mobile (`390x844`) viewports before showing web UI.
-- **Generated images/assets:** Inspect every generated asset critically via file view against the reference (proportions, edges/alpha halos, style DNA, live-UI fit). For batches (>2 assets), validate 1 contact sheet / pilot first.
-- **High-stakes domains:** For health/fitness, security, payments/deploy, or legal/marketing claims, load the matching specialist skill in `.agents/skills/` before finalizing.
-
-## Windows, Shell & Toolchain
-
-- Never assume `bash`, `grep`, `sed`, or `awk` exist in Windows PowerShell `PATH`. Prefer Node.js scripts (`node scripts/tpl.mjs <cmd>`).
-- Never stuff multi-line JS/Python or nested quotes into inline `node -e` / `python -c` commands in PowerShell — write a temporary `.mjs`/`.ps1` scratch script and run it.
-- All tracked text files must be UTF-8 without BOM, free of mojibake, with consistent LF line endings.
-
-## Reports & Handoff
-
-- Reply in the user's language. Lead with outcome and user impact (`What changed -> What it enables -> Risks / Next step`), not a raw dump of internal steps.
-- **Cross-project sync before sign-off:** whenever you add, rename, or update shared images, design-system tokens/components, or cross-referenced contracts/docs, check `.agents/linked-projects.json` (and sibling consumers) with `node scripts/tpl.mjs links` and sync or update broken references before finishing — the `Stop` hook enforces declared mirrors and downstream checks automatically.
-- Run `node scripts/tpl.mjs drift` or `node scripts/tpl.mjs validate` when changing template/project infrastructure.
+- **UI & Assets:** reuse design-system tokens/components (no off-DS hacks or frame-in-frame wrappers); inspect generated assets via `read_file` against references (for >2 assets, validate 1 pilot/sheet first). For high-stakes domains (health, security, deploy, legal), load the matching skill.
+- **Windows PowerShell:** never assume `bash`/`grep`/`sed`/`awk` exist; prefer `node scripts/tpl.mjs <cmd>`. Put multi-line JS/Python in scratch `.mjs`/`.ps1` files instead of inline `node -e`/`python -c`.
+- **Reports:** reply in the user's language, leading with outcome & impact (`What changed -> What it enables -> Risks / Next step`). Keep linked sibling repos in sync (enforced by Stop hook; check with `node scripts/tpl.mjs links`).

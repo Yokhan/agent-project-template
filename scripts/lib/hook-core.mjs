@@ -169,13 +169,13 @@ const NON_SUBSTANTIVE_RE = /^(?:tasks\/|docs\/audit\/|\.agents\/scratch\/)|\.md$
 
 function readHonestyGateConfig(repoRoot) {
   const cfgPath = path.join(repoRoot, ".agents", "honesty-gate.json");
-  const defaults = { enabled: true, minFiles: 3 };
+  const defaults = { enabled: true, minFiles: 5 };
   if (!fs.existsSync(cfgPath)) return defaults;
   try {
     const raw = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
     return {
       enabled: raw.enabled !== false,
-      minFiles: Number.isInteger(raw.minFiles) && raw.minFiles >= 1 ? raw.minFiles : 3,
+      minFiles: Number.isInteger(raw.minFiles) && raw.minFiles >= 1 ? raw.minFiles : 5,
     };
   } catch {
     return defaults;

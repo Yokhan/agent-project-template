@@ -1,29 +1,20 @@
 ---
 name: independent-verifier
-description: Run an independent acceptance verification pass using a fresh read-only verifier subagent before closing M+ features, UI/game wiring, or releases. Separates execution from acceptance.
+description: Run one fresh read-only acceptance verification pass before closing Tier 3 major waves (L), releases/deploys, or critical runtime wiring (auth/payments/game HUD). Skip for Tier 1–2 routine features and fixes.
 ---
 
 # Independent Verifier
 
-Never self-certify non-trivial work from the same context that wrote it.
+Separates execution from acceptance on high-risk work without burning tokens on routine edits.
 
-## When to Run
+## When to Run vs Skip
 
-- M+ feature implementations, refactors touching shared state, UI/game wiring, bugfixes after regressions, and any release/deployment.
-- Skip for trivial typos or isolated one-line fixes.
+- **RUN ONCE at the end (Tier 3):** major multi-module waves (`L`), releases/deployments, critical runtime wiring (game HUD, payments, OAuth, packaging), or high-stakes regression fixes.
+- **SKIP (Tier 1–2):** minor edits, isolated single-module features, or tasks already verified by deterministic unit tests + user-visible preview. Never duplicate a `browser` walkthrough if fresh screenshots of the exact final state already exist.
 
 ## Protocol
 
-1. **Dispatch a fresh verifier subagent** (`TypeName: "research"` or read-only worker, `Model: "flash"` in Antigravity / fast tier in Claude/Codex).
-2. **Give ONLY the acceptance inputs** (never the builder's rationalization):
-   - Original user requirement + `tasks/pinboard.md` constraints.
-   - Exact diff / changed files (`git diff --stat` and key files).
-   - Concrete acceptance checklist.
-3. **Require `Runtime Wiring Proof`** for UI, web, desktop, or game work:
-   - Verify the feature is actually wired, packaged, and visible in the real running app (not only isolated in code or Storybook).
-   - Verify desktop (`1440x900`) and mobile (`390x844`) for web UI.
-   - Verify no Golden Lock files (`docs/accepted-locks.json`) were altered unexpectedly.
-4. **Binary Verdict:**
-   - `PASS`: every criterion backed by observed command/browser/screenshot evidence.
-   - `FAIL`: numbered list of concrete defects with file/line or screenshot proof → builder fixes and verifier re-checks the delta.
-   - Unverified items must be reported honestly as gaps, never hidden as `PASS`.
+1. **Dispatch one fresh read-only verifier** (`TypeName: "research"`, `Model: "flash"` / fast tier).
+2. **Provide ONLY acceptance inputs** (never builder rationalizations): user requirement, `tasks/pinboard.md` constraints, `git diff --stat` + changed files, and objective pass/fail criteria.
+3. **Require `Runtime Wiring Proof`** for UI, web, desktop, or game releases: verify the feature is wired and visible in the real built app (not only in code or Storybook).
+4. **Binary Verdict (`PASS` / `FAIL`):** every `PASS` item backed by observed command/screenshot evidence; `FAIL` lists concrete defects with file/line or screenshot proof. Unverified items must be reported honestly as gaps.

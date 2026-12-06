@@ -1,25 +1,26 @@
 ---
 name: skill-and-template-ops
-description: Create or refine project-* skills and hooks, update projects to newer template versions safely, run weekly agy-retro telemetry, and audit the project fleet.
+description: Create or refine project-* skills and hooks, prune dead engineering prose into lints/tests, update projects safely, run agy-retro telemetry, and audit the project fleet.
 ---
 
 # Skill & Template Operations
 
-Use when maintaining `project-*` skills, updating projects from `agent-project-template`, or running cross-project retrospectives.
+Use when authoring `project-*` skills, auditing/pruning engineering prose, updating projects from `agent-project-template`, or running retrospectives.
 
-## Authoring Project Skills (`project-*`)
+## Authoring & Pruning Engineering Rules/Skills
 
-- Place project-specific workflows in `.agents/skills/project-<name>/SKILL.md` — template sync never touches `project-*` paths.
-- Keep `SKILL.md` concise and focused on **non-obvious project procedures, style contracts, and verification commands** (never restate generic coding advice the frontier model already knows).
-- Put bulky reference tables or scripts in `references/` or `scripts/` inside the skill folder.
+- Place project-specific workflows in `.agents/skills/project-<name>/SKILL.md` (untouched by template sync); put bulky tables/scripts in `references/` or `scripts/`.
+- Before adding or keeping engineering prose in `AGENTS.md` or SE skills, classify every claim:
+  1. **Restates code/types or existing hooks** → delete.
+  2. **Mechanically enforceable** (encoding, secrets, naming, schema, DS hex ban, cross-project mirrors) → move into a linter/test/hook, then delete the prose.
+  3. **Irreducible judgment call** (taste, copywriting/voice, narrative, Keep-List, UX tradeoffs) → keep concise.
+- Use `agy-retro` or transcript scans to spot unused SE docs/skills; reserve multi-replicate blinded ablation evals for major template redesigns (`v7 -> v8`), not routine tweaks.
 
 ## Template Maintenance CLI (`node scripts/tpl.mjs`)
 
-- `node scripts/tpl.mjs validate` — validate template structure, hooks, skills, budgets, and text policy.
-- `node scripts/tpl.mjs drift` — check hot-memory size, golden locks, lessons count, secrets, and encoding.
-- `node scripts/tpl.mjs setup <dir> [--visual] [--deploy]` — create a clean v7 project in <5s.
-- `node scripts/tpl.mjs sync <template-dir> <project-dir> --plan-file <outside.json> [--apply]` — safe digest-bound update with rollback backup.
-- `node scripts/tpl.mjs lock add <path> --reason "..."` — protect an accepted file with Golden Lock.
-- `node scripts/tpl.mjs install-plugins` — install/sync `yokhan-core` and `yokhan-visual-qa` into `~/.gemini/config/plugins/`.
-- `node scripts/tpl.mjs fleet` — inspect health across all Antigravity projects.
-- `node scripts/tpl.mjs retro --days 7` — compute real Friction Rate, Command Error Rate, Compactions, and lesson candidates from local Antigravity transcripts.
+- `validate` / `drift` / `links` / `test` — verify structure, budgets, encoding, linked repos, and automated suite.
+- `install-global [--rollback]` — install/update Zero-Copy Global Hub (`~/.yokhan-agent`, Antigravity plugins, Claude, Codex).
+- `setup <dir> [--visual] [--deploy] [--standalone]` — bootstrap a clean project.
+- `sync <template-dir> <project-dir> --plan-file <outside.json> [--apply]` — safe digest-bound update for standalone repos.
+- `lock add <path> --reason "..."` — add Golden Lock protection.
+- `fleet` / `retro --days 7` — fleet health and real transcript telemetry (Friction Rate, Command Errors, Compactions).

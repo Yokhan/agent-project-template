@@ -1,6 +1,6 @@
 ---
 name: root-cause-debug
-description: Systematically diagnose bugs, regressions, and repeated failures. Enforces reproduce-isolate-fix discipline and triggers a Change Strategy Gate after two failed local repairs.
+description: Systematically diagnose bugs, regressions, and repeated failures. Enforces reproduce-isolate-fix discipline, deterministic regression guards, and a Change Strategy Gate after two failed local repairs.
 ---
 
 # Root-Cause Debug & Change Strategy Gate
@@ -8,17 +8,14 @@ description: Systematically diagnose bugs, regressions, and repeated failures. E
 ## Standard Debug Loop
 
 1. **Reproduce first:** capture the exact failing input, log, or visual symptom before editing.
-2. **Trace the affected boundary:** read the failing code AND its direct callers/consumers (`git status` + recent commits) to see if this is a local typo or an architectural/ownership mismatch.
-3. **Minimal targeted fix + regression guard:** patch the root cause, not the symptom; add a focused regression test or deterministic check.
-4. **Verify end-to-end:** confirm the original symptom disappears in the real runtime without breaking adjacent flows.
+2. **Trace the affected boundary:** read the failing code and its direct callers (`git status` + recent commits) to distinguish a local typo from an ownership/contract mismatch.
+3. **Minimal fix + executable regression guard:** patch the root cause and convert recurring engineering bugs into a **targeted regression test, linter rule, or hook check** — not another line of prose in `AGENTS.md`.
+4. **Targeted verify:** run the focused failing test/repro first; reserve full test suites and builds for Tier 3 waves or pre-commit.
 
 ## Mandatory Circuit Breaker (2 Failed Attempts)
 
-If **two local repair attempts** fail on the same subsystem — OR if initial reading already reveals architecture drift, duplicate state, wrong source-of-truth, or fragile compatibility shims:
+After **two failed local fixes** on the same subsystem (or when architecture drift / duplicate state / wrong source-of-truth is evident):
 
-1. **STOP local retries immediately.** Increasing reasoning effort or tweaking constants again is not a fix.
-2. **Compare destinations objectively:**
-   - **Bounded repair:** contract is sound, only implementation is broken.
-   - **Targeted replacement:** boundary/ownership is broken; swap module cleanly while protecting verified external contracts.
-   - **Retirement/simplification:** remove dead path or unnecessary layer.
-3. **Ask the user** (via `ask_question` with 2–3 options + recommendation) **only** if the chosen change alters product behavior, tech stack, public contracts, data, cost, or irreversible state. Otherwise apply the reversible internal fix and explain clearly why the approach changed.
+1. **STOP local retries.** Tweaking constants again is not a fix.
+2. **Pick the structural move:** bounded repair (sound contract), targeted module replacement (broken boundary), or simplification/deletion (dead layer).
+3. **Ask the user** (`ask_question`, 2–3 options + recommendation) only if the move changes product behavior, tech stack, public contracts, data, cost, or irreversible state.

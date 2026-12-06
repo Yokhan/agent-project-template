@@ -61,18 +61,27 @@ if (canonicalVer) {
   }
 }
 
-// 2. Hot-memory size budgets (no bloat!)
+// 2. Hot-memory size budgets (no bloat — lines AND byte caps enforced mechanically!)
 if (fs.existsSync(path.join(ROOT, "AGENTS.md"))) {
-  const lines = read("AGENTS.md").split(/\r?\n/).length;
+  const txt = read("AGENTS.md");
+  const lines = txt.split(/\r?\n/).length;
+  const bytes = Buffer.byteLength(txt, "utf8");
   check(lines <= 120, `AGENTS.md exceeds 120-line lean budget (${lines} lines)`);
+  check(bytes <= 7200, `AGENTS.md exceeds 7200-byte context budget (${bytes} bytes)`);
 }
 if (fs.existsSync(path.join(ROOT, "CLAUDE.md"))) {
-  const lines = read("CLAUDE.md").split(/\r?\n/).length;
+  const txt = read("CLAUDE.md");
+  const lines = txt.split(/\r?\n/).length;
+  const bytes = Buffer.byteLength(txt, "utf8");
   check(lines <= 100, `CLAUDE.md exceeds 100-line lean budget (${lines} lines)`);
+  check(bytes <= 1600, `CLAUDE.md exceeds 1600-byte context budget (${bytes} bytes)`);
 }
 if (fs.existsSync(path.join(ROOT, "GEMINI.md"))) {
-  const lines = read("GEMINI.md").split(/\r?\n/).length;
+  const txt = read("GEMINI.md");
+  const lines = txt.split(/\r?\n/).length;
+  const bytes = Buffer.byteLength(txt, "utf8");
   check(lines <= 60, `GEMINI.md exceeds 60-line lean budget (${lines} lines)`);
+  check(bytes <= 1600, `GEMINI.md exceeds 1600-byte context budget (${bytes} bytes)`);
 }
 
 // 3. Hook configurations (Antigravity, Claude, Codex) — all must point to run-hook.mjs, ZERO inline arrow fns!
@@ -114,6 +123,7 @@ if (!fs.existsSync(skillsDir)) {
 } else {
   const dirs = fs.readdirSync(skillsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
   check(dirs.length >= 8 && dirs.length <= 20, `Expected 8..20 lean skills in .agents/skills, found ${dirs.length}`);
+  let totalSkillDescBytes = 0;
   for (const d of dirs) {
     check(!d.name.startsWith("codex-"), `Legacy codex-* prefix found in .agents/skills/${d.name}`);
     const sp = path.join(skillsDir, d.name, "SKILL.md");
@@ -123,7 +133,10 @@ if (!fs.existsSync(skillsDir)) {
     }
     const content = fs.readFileSync(sp, "utf8");
     check(/^---\r?\n[\s\S]*?\bname:\s*\S+[\s\S]*?\bdescription:/m.test(content), `Invalid frontmatter in .agents/skills/${d.name}/SKILL.md`);
+    const dm = content.match(/^description:\s*(.+)$/m);
+    if (dm) totalSkillDescBytes += Buffer.byteLength(dm[1], "utf8");
   }
+  check(totalSkillDescBytes <= 4200, `Always-in-prompt skill descriptions exceed 4200-byte budget (${totalSkillDescBytes} bytes)`);
 }
 
 // 5. Antigravity plugins validation
