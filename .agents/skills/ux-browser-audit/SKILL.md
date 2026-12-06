@@ -7,11 +7,18 @@ description: Audit live web apps, landing pages, and interactive flows in a real
 
 HTTP 200 or a green build does not prove a live web flow works — but browser sessions are expensive, so scope them strictly to risk.
 
+## Viewport Selection (Match Project Focus — Do Not Open Both by Default)
+
+Check `.agents/visual-qa.json` `"viewports"` first; if unset, infer from project spec/stack:
+- **Desktop-focused** *(desktop apps, admin panels, dev tools, desktop web)* → **`1440x900` only**.
+- **Mobile-focused** *(mobile-first apps, Telegram Mini Apps, Android/iOS webviews)* → **`390x844` only**.
+- **Dual-platform** *(public landings, responsive web apps serving both)* → open **both** ONLY on Tier 2 responsive/CSS changes or Tier 3 releases.
+
 ## When to Run vs Skip
 
 - **SKIP (Tier 1):** minor text, color, icon, or small spacing tweaks on an already-working screen the user is watching live (unless the user explicitly asked for a screenshot/audit).
-- **TARGETED (Tier 2 — feature / layout fix):** open ONLY the changed screen/flow in `browser` (`Model: "flash"`). Check mobile (`390x844`) ONLY if CSS layout, breakpoints, or responsive components changed.
-- **FULL AUDIT (Tier 3 — new flow, landing, auth/checkout, or pre-deploy):** walk entry → CTA → action → reload across **both** desktop (`1440x900`) and mobile (`390x844`) **once** before shipping.
+- **TARGETED (Tier 2 — feature / layout fix):** open ONLY the changed screen/flow in `browser` (`Model: "flash"`) at the project's primary viewport (add secondary viewport only for dual-platform responsive/CSS changes).
+- **FULL AUDIT (Tier 3 — new flow, landing, auth/checkout, or pre-deploy):** walk entry → CTA → action → reload across the project's target viewport(s) **once** before shipping.
 
 ## Audit Checklist
 

@@ -13,7 +13,7 @@ const DEFAULT_AXES = [
   "Directional Lighting & Surface Quality: clear 3D form lighting (no flat +Z cardboard washout, noisy brick grain, or glossy CGI soap blur).",
   "Anatomy & Artifacts: no extra/fused limbs, broken text, wrong facing direction, or visual glitches.",
   "Background & Edges: clean edges, zero color-bleed/white/purple cutout halos, zero unwanted shadows.",
-  "Live-Use Fit: reads clearly at real desktop and mobile sizes without clipping or visual clutter.",
+  "Live-Use Fit: reads clearly at the project's target viewport(s) without clipping or visual clutter.",
 ];
 
 function hasCustomWorkspaceVisualQaHook(repoRoot) {

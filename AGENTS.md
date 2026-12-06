@@ -17,9 +17,10 @@ Load specialized skills from `.agents/skills/` (or `~/.yokhan-agent/skills/`) on
 
 ## Verification Tiers (Proportional to Risk — Avoid Token Waste)
 
+- **Viewport matches project focus:** test **only** the project's primary viewport — `desktop` (`1440x900`) for desktop/admin/tool apps OR `mobile` (`390x844`) for mobile-first/Mini Apps (set `"viewports"` in `.agents/visual-qa.json` or infer from project spec). Open **both** ONLY when the project explicitly targets both desktop and mobile.
 - **Tier 1 — Small tweak / local UI polish** *(copy, color, spacing, single component while user watches live web)*: **do NOT launch the `browser` subagent** unless asked or layout/routing changed. Run only fast targeted typecheck/lint (or rely on HMR).
-- **Tier 2 — Feature / bugfix / layout edit:** run **one** targeted check (narrow unit test OR a single `browser` check on the changed screen; check mobile `390x844` only if responsive/CSS layout changed). Skip separate `independent-verifier`.
-- **Tier 3 — Major wave (`L`), release/deploy, or critical wiring** *(auth/payments, game HUD, cross-platform binary)*: run full build + `browser` (`1440x900` + `390x844`) + `independent-verifier` **ONCE at the end** before handoff/deploy.
+- **Tier 2 — Feature / bugfix / layout edit:** run **one** targeted check (narrow unit test OR a single `browser` check on the changed screen at the project's primary viewport; check secondary viewport only on dual-platform responsive/CSS changes). Skip separate `independent-verifier`.
+- **Tier 3 — Major wave (`L`), release/deploy, or critical wiring** *(auth/payments, game HUD, cross-platform binary)*: run full build + `browser` (project's target viewport(s)) + `independent-verifier` **ONCE at the end** before handoff/deploy.
 
 ## Working Modes & Context Hygiene
 

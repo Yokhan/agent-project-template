@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "viewports": ["desktop"],
   "assetsDirPattern": "src[\\\\/]assets[\\\\/]",
   "dsCheckScript": "",
   "axes": [
@@ -7,6 +8,6 @@
     "Anatomy & Artifacts: correct facing direction, clean geometry, no extra/broken elements.",
     "Background & Edges: clean edges with zero white/color-bleed cutout halos or stray shadows.",
     "Style & Brand Lock: strictly matches project visual DNA (zero foreign trademarks).",
-    "Live-UI Fit: reads cleanly on desktop (1440x900) and mobile (390x844)."
+    "Live-UI Fit: reads cleanly at the project's target viewport(s) without clipping or clutter."
   ]
 }
