@@ -11,17 +11,29 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode core --event PreInvocation",
+        "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode both --event PreInvocation",
         "timeout": 20
       }
     ],
     "PreToolUse": [
       {
-        "matcher": "run_command|write_file|edit_file",
+        "matcher": "run_command|write_file|edit_file|invoke_subagent|generate_image",
         "hooks": [
           {
             "type": "command",
-            "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode core --event PreToolUse",
+            "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode both --event PreToolUse",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "read_file|invoke_subagent|generate_image",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode visual --event PostToolUse",
             "timeout": 20
           }
         ]
@@ -30,7 +42,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode core --event Stop",
+        "command": "node ./scripts/run-hook.mjs --runtime antigravity --mode both --event Stop",
         "timeout": 20
       }
     ]

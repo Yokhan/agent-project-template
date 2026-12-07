@@ -3,14 +3,25 @@ import path from "node:path";
 
 const TEXT_EXTS = new Set([
   ".md", ".txt", ".json", ".jsonc", ".toml", ".yaml", ".yml",
-  ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".css", ".html",
-  ".svg", ".sh", ".ps1", ".env.example", ".editorconfig", ".gitattributes", ".gitignore",
+  ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".css", ".scss", ".html",
+  ".vue", ".svelte", ".svg", ".xml", ".sh", ".ps1",
+  ".py", ".rs", ".kt", ".kts", ".java", ".cs", ".cpp", ".h", ".wgsl", ".glsl", ".gd",
+  ".ini", ".cfg", ".env.example", ".editorconfig", ".gitattributes", ".gitignore",
 ]);
 
-const SKIP_DIRS = new Set([".git", "node_modules", ".session-cache", "dist", "build", "coverage"]);
+const SKIP_DIRS = new Set([".git", "node_modules", ".session-cache", "dist", "build", "coverage", "target", ".worktrees"]);
 
-// Replacement char (U+FFFD) and UTF-8-as-Latin1/CP1251 mojibake without false-triggering valid Russian typography (e.g. "СССР…", "НДС—")
-const MOJIBAKE_RE = /\uFFFD|\u00D0[\u0090-\u00BF]|\u00D1[\u0080-\u008F]|Р[\u0402-\u040F\u0452-\u045F]|С[\u0402-\u040F\u0452-\u045F]|(?:[РС][\u2018-\u2026]){2}/;
+// Replacement char (U+FFFD), UTF-8-as-Latin1, Windows CP1251-decoded UTF-8 (2+ pairs to avoid false positives like "Рёбра" / "СССР…"),
+// and Windows PowerShell 5.1 CP866-decoded UTF-8 (box-drawing U+2550..U+256F adjacent to Cyrillic).
+const CP1251_MOJI_PAIR = "[\\u0420\\u0421][\\u00B0\\u00B1\\u00B5\\u00B7\\u00BB\\u0402-\\u040F\\u0451-\\u045F\\u0490\\u0491\\u2018-\\u2026\\u2030\\u2039\\u203A\\u2116\\u2122]";
+const MOJIBAKE_RE = new RegExp(
+  `\\uFFFD|\\u00D0[\\u0090-\\u00BF]|\\u00D1[\\u0080-\\u008F]|(?:${CP1251_MOJI_PAIR}){2}|[\\u2550-\\u256F][\\u0400-\\u04FF]|[\\u0400-\\u04FF][\\u2550-\\u256F]`
+);
+
+export function hasMojibake(text) {
+  if (!text || typeof text !== "string") return false;
+  return MOJIBAKE_RE.test(text);
+}
 
 export function isTextFile(filePath) {
   const base = path.basename(filePath);
@@ -39,8 +50,9 @@ export function checkFileTextPolicy(filePath) {
     return errors;
   }
 
-  // 3. Replacement char / mojibake check (skip this validator file itself)
-  if (!filePath.endsWith("text-policy.mjs") && MOJIBAKE_RE.test(text)) {
+  // 3. Replacement char / mojibake check (skip validator & test harness files)
+  const normBase = path.basename(filePath).toLowerCase();
+  if (normBase !== "text-policy.mjs" && normBase !== "test-template.mjs" && hasMojibake(text)) {
     errors.push({ code: "mojibake", message: "Contains U+FFFD replacement char or mojibake" });
   }
 

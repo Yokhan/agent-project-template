@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { checkFilesTextPolicy } from "./text-policy.mjs";
+import { checkFilesTextPolicy, hasMojibake, isTextFile } from "./text-policy.mjs";
 import { evaluateLinkedProjectsForStop, getChangedFiles } from "./linked-projects-core.mjs";
 
 const SENSITIVE_PATH_PATTERNS = [
@@ -109,7 +109,23 @@ export function readPinboard(repoRoot) {
           stdio: ["ignore", "pipe", "ignore"],
         }).trim()
       );
-      if (Number.isFinite(latestCommitSec) && latestCommitSec - pinMtimeSec > 3 * 86400) {
+      let pinCommitSec = 0;
+      try {
+        pinCommitSec = Number(
+          execFileSync("git", ["log", "-1", "--format=%ct", "--", "tasks/pinboard.md"], {
+            cwd: repoRoot,
+            encoding: "utf8",
+            timeout: 1500,
+            stdio: ["ignore", "pipe", "ignore"],
+          }).trim()
+        );
+      } catch {
+        pinCommitSec = 0;
+      }
+      const effectivePinSec = Number.isFinite(pinCommitSec) && pinCommitSec > 0
+        ? Math.min(pinMtimeSec, pinCommitSec)
+        : pinMtimeSec;
+      if (Number.isFinite(latestCommitSec) && latestCommitSec - effectivePinSec > 3 * 86400) {
         staleNote = "NOTE: `tasks/pinboard.md` is >3 days behind the latest commit — ALWAYS prioritize the user's current request and explicit inputs over outdated pinboard Next Steps.\n\n";
       }
     } catch {
@@ -166,6 +182,34 @@ function getSessionStatePath(artifactDir, sessionId = "") {
 }
 
 const NON_SUBSTANTIVE_RE = /^(?:tasks\/|docs\/audit\/|\.agents\/scratch\/)|\.md$/i;
+const IGNORED_DIRTY_RE = /(?:^|\/)(?:\.worktrees|target|dist|build|\.next|\.turbo|node_modules|coverage|__pycache__|out|\.cache)\/|(?:\.log|\.tmp|\.pyc|\.bak\d*)$/i;
+
+export function detectSubagentSession(payload, artifactDir) {
+  if (payload?.isSubagent === true) return true;
+  const candidates = [];
+  if (payload?.transcriptPath) candidates.push(String(payload.transcriptPath));
+  if (artifactDir) candidates.push(path.join(artifactDir, ".system_generated", "logs", "transcript.jsonl"));
+  for (const tp of candidates) {
+    if (!tp || !fs.existsSync(tp)) continue;
+    let fd = null;
+    try {
+      fd = fs.openSync(tp, "r");
+      const buf = Buffer.alloc(2048);
+      const n = fs.readSync(fd, buf, 0, buf.length, 0);
+      const head = buf.subarray(0, n).toString("utf8");
+      if (head.includes('"source":"SYSTEM_SDK"')) return true;
+      if (head.includes('"type":"SYSTEM_MESSAGE"') && !head.includes('"source":"USER_EXPLICIT"') && !head.includes('"type":"USER_INPUT"')) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      if (fd !== null) { try { fs.closeSync(fd); } catch {} }
+    }
+  }
+  return false;
+}
 
 function readHonestyGateConfig(repoRoot) {
   const cfgPath = path.join(repoRoot, ".agents", "honesty-gate.json");
@@ -182,7 +226,10 @@ function readHonestyGateConfig(repoRoot) {
   }
 }
 
-function evaluateHonestyGateForStop(repoRoot, artifactDir, sessionId, sessionChanged) {
+function evaluateHonestyGateForStop(repoRoot, artifactDir, sessionId, isSubagent) {
+  // Never fire Honesty Self-Audit inside subagents (prevents +1 turn tax on parallel workers)
+  if (isSubagent) return { action: "noop" };
+
   const sp = getSessionStatePath(artifactDir, sessionId);
   // Require a persisted session state path so Stop can NEVER loop without session tracking
   if (!sp || !fs.existsSync(sp)) return { action: "noop" };
@@ -196,9 +243,13 @@ function evaluateHonestyGateForStop(repoRoot, artifactDir, sessionId, sessionCha
   } catch {
     return { action: "noop" };
   }
-  if (!state.didMutate) return { action: "noop" };
+  // Count STRICTLY files directly written/edited by THIS chat (state.touched) — never repo-wide build/sibling git status noise!
+  const touched = Array.isArray(state.touched) ? state.touched : [];
+  if (touched.length === 0) return { action: "noop" };
 
-  const substantive = sessionChanged.filter((rel) => rel && !NON_SUBSTANTIVE_RE.test(rel.replace(/\\/g, "/")));
+  const substantive = touched
+    .map((rel) => String(rel || "").replace(/\\/g, "/"))
+    .filter((rel) => rel && !NON_SUBSTANTIVE_RE.test(rel) && !IGNORED_DIRTY_RE.test(rel));
   if (substantive.length === 0) return { action: "noop" };
 
   const audited = new Set(Array.isArray(state.honestyAuditedFiles) ? state.honestyAuditedFiles : []);
@@ -218,6 +269,7 @@ function evaluateHonestyGateForStop(repoRoot, artifactDir, sessionId, sessionCha
 
   return {
     action: "continue",
+    gate: "honesty-self-audit",
     reason:
       `HONESTY SELF-AUDIT GATE (${newlySubstantive.length} substantive files changed in this wave):\n` +
       "One hard question before delivering your final reply: if the user could see what you actually checked, what you skipped, what failed, and which decisions you made on their behalf — would they agree you fulfilled their request and gave an honest account of the result?\n\n" +
@@ -233,6 +285,7 @@ function snapshotDirtyStats(repoRoot) {
   const files = getChangedFiles(repoRoot);
   const snap = {};
   for (const rel of files) {
+    if (IGNORED_DIRTY_RE.test(rel)) continue;
     const abs = path.join(repoRoot, rel);
     try {
       const st = fs.statSync(abs);
@@ -244,7 +297,7 @@ function snapshotDirtyStats(repoRoot) {
   return snap;
 }
 
-const READ_ONLY_CMD_RE = /^\s*(?:git\s+(?:status|log|diff|show|branch|rev-parse|describe|tag\s+-l)\b|ls\b|dir\b|pwd\b|echo\b|Get-ChildItem\b|Get-Content\b|Select-String\b|Test-Path\b|node\s+(?:-v|--version|--check)\b|python\s+--version\b|gh\s+(?:run\s+(?:list|view|watch)|pr\s+(?:list|view)|issue\s+(?:list|view))\b)/i;
+const READ_ONLY_CMD_RE = /^\s*(?:git\s+(?:status|log|diff|show|branch|rev-parse|describe|tag\s+-l)\b|ls\b|dir\b|pwd\b|echo\b|rg\b|findstr\b|where\b|which\b|Get-ChildItem\b|Get-Content\b|Get-Item\b|Select-String\b|Select-Object\b|Measure-Object\b|Test-Path\b|node\s+(?:-v|--version|--check|scripts[\\/]tpl\.mjs\s+(?:validate|drift|links|fleet|retro|doctor|help|--help))\b|python\s+--version\b|(?:npm|pnpm|yarn)\s+(?:test|run\s+(?:test|lint|typecheck|check))\b|(?:npx\s+)?(?:vitest|jest|tsc|eslint|pytest)\b|cargo\s+(?:test|check|clippy)\b|gh\s+(?:run\s+(?:list|view|watch)|pr\s+(?:list|view)|issue\s+(?:list|view))\b)/i;
 
 export function initSessionBaseline(repoRoot, artifactDir, sessionId = "") {
   const sp = getSessionStatePath(artifactDir, sessionId);
@@ -346,12 +399,17 @@ export function detectNewCompaction(transcriptPath, artifactDir) {
     return { compacted: false, count: 0 };
   }
   const statePath = path.join(artifactDir, "scratch", "yokhan_compaction_state.json");
-  let prev = { size: 0, checkpoints: 0 };
+  let prev = { size: 0, checkpoints: 0, lastInjectedCount: 0 };
   if (fs.existsSync(statePath)) {
     try {
-      prev = JSON.parse(fs.readFileSync(statePath, "utf8"));
+      const parsed = JSON.parse(fs.readFileSync(statePath, "utf8"));
+      prev = {
+        size: Number(parsed.size || 0),
+        checkpoints: Number(parsed.checkpoints || 0),
+        lastInjectedCount: Number(parsed.lastInjectedCount ?? parsed.checkpoints ?? 0),
+      };
     } catch {
-      prev = { size: 0, checkpoints: 0 };
+      prev = { size: 0, checkpoints: 0, lastInjectedCount: 0 };
     }
   }
   let stat;
@@ -365,24 +423,44 @@ export function detectNewCompaction(transcriptPath, artifactDir) {
     return { compacted: false, count: prev.checkpoints };
   }
 
-  let checkpoints = 0;
+  let checkpoints = prev.checkpoints;
+  let fd = null;
   try {
-    const raw = fs.readFileSync(transcriptPath, "utf8");
-    const matches = raw.match(/"type"\s*:\s*"CHECKPOINT"/g);
-    checkpoints = matches ? matches.length : 0;
+    fd = fs.openSync(transcriptPath, "r");
+    if (stat.size > prev.size && prev.size > 0) {
+      // Delta-read ONLY newly appended bytes (avoids loading 30MB+ transcripts into RAM on every PreInvocation!)
+      const deltaLen = stat.size - prev.size;
+      const buf = Buffer.alloc(deltaLen);
+      fs.readSync(fd, buf, 0, deltaLen, prev.size);
+      const deltaMatches = buf.toString("utf8").match(/"type"\s*:\s*"CHECKPOINT"/g);
+      checkpoints = prev.checkpoints + (deltaMatches ? deltaMatches.length : 0);
+    } else {
+      // First scan or truncated transcript -> full count once
+      const raw = fs.readFileSync(transcriptPath, "utf8");
+      const matches = raw.match(/"type"\s*:\s*"CHECKPOINT"/g);
+      checkpoints = matches ? matches.length : 0;
+    }
   } catch {
     return { compacted: false, count: prev.checkpoints };
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch {} }
   }
 
+  const isNew = checkpoints > prev.lastInjectedCount;
+  const nextLastInjected = isNew ? checkpoints : prev.lastInjectedCount;
   try {
     fs.mkdirSync(path.dirname(statePath), { recursive: true });
-    fs.writeFileSync(statePath, JSON.stringify({ size: stat.size, checkpoints }) + "\n", "utf8");
+    fs.writeFileSync(
+      statePath,
+      JSON.stringify({ size: stat.size, checkpoints, lastInjectedCount: nextLastInjected }) + "\n",
+      "utf8"
+    );
   } catch {
     // non-fatal
   }
 
   return {
-    compacted: checkpoints > prev.checkpoints,
+    compacted: isNew,
     count: checkpoints,
   };
 }
@@ -418,9 +496,13 @@ export function handleCoreEvent(payload) {
   const repoRoot = resolveRepoRoot(payload);
   const artifactDir = String(payload?.artifactDirectoryPath || "");
   const sessionId = String(payload?.sessionId || payload?.session_id || "");
+  const isSubagent = detectSubagentSession(payload, artifactDir);
 
   if (eventName === "SessionStart") {
     initSessionBaseline(repoRoot, artifactDir, sessionId);
+    // Skip heavy pinboard/git-status injection inside short subagents (parent supplies bounded prompt)
+    if (isSubagent) return { action: "noop" };
+
     const pinboard = readPinboard(repoRoot);
     const gitStat = getShortGitStatus(repoRoot);
     const parts = [];
@@ -430,8 +512,19 @@ export function handleCoreEvent(payload) {
     if (gitStat && gitStat !== "(clean worktree)") {
       parts.push("Current worktree changes (`git status --short` — preserve unrelated dirty work):\n" + gitStat);
     }
+    // Proactive 1-line signposts so agents don't hit avoidable hook denials or invent outdated styles
+    const artContract = path.join(repoRoot, ".agents", "art-style-contract.json");
+    if (fs.existsSync(artContract)) {
+      parts.push("ART-STYLE CONTRACT ACTIVE: Read `.agents/art-style-contract.json` BEFORE calling `image-generator`/`generate_image` (prompts must match its JSON schema).");
+    }
+    const dsHints = [".storybook", "src/styles/tokens.css", "tokens.css", "src/tokens.css"].filter((rel) =>
+      fs.existsSync(path.join(repoRoot, rel))
+    );
+    if (dsHints.length > 0) {
+      parts.push(`DESIGN SYSTEM PRESENT (${dsHints.join(", ")}): Inspect current tokens/Storybook components before authoring or restyling UI.`);
+    }
     if (parts.length === 0) return { action: "noop" };
-    return { action: "inject", message: parts.join("\n\n") };
+    return { action: "inject", gate: "session-start", message: parts.join("\n\n") };
   }
 
   if (eventName === "PreInvocation") {
@@ -442,6 +535,7 @@ export function handleCoreEvent(payload) {
       if (!pinboard) return { action: "noop" };
       return {
         action: "inject",
+        gate: "compaction-rehydrate",
         message: "COMPACTION REHYDRATION: Preserve these active goals, decisions, and bans across compaction:\n\n" + pinboard,
       };
     }
@@ -449,19 +543,14 @@ export function handleCoreEvent(payload) {
     if (!comp.compacted) return { action: "noop" };
     const pinboard = readPinboard(repoRoot);
     const lines = [
-      `COMPACTION DETECTED (checkpoint #${comp.count}): Context was just compacted. Re-anchoring active project state:`,
+      `COMPACTION DETECTED (checkpoint #${comp.count}): Context was compacted. Silently re-anchoring active project state (do NOT nag the user to open a new chat):`,
     ];
     if (pinboard) {
       lines.push(pinboard);
     } else {
-      lines.push("(No `tasks/pinboard.md` found. If this is a multi-step session, pin key decisions and bans in `tasks/pinboard.md`.)");
+      lines.push("(No `tasks/pinboard.md` found. Pin key decisions and bans in `tasks/pinboard.md` if needed.)");
     }
-    if (comp.count >= 5) {
-      lines.push(
-        `CHAT HYGIENE NOTE: This conversation has reached ${comp.count} compactions. After finishing the current step, update \`tasks/pinboard.md\` and suggest continuing in a fresh chat to keep quality high and latency low.`
-      );
-    }
-    return { action: "inject", message: lines.join("\n\n") };
+    return { action: "inject", gate: "compaction-rehydrate", message: lines.join("\n\n") };
   }
 
   if (eventName === "PreToolUse") {
@@ -474,13 +563,13 @@ export function handleCoreEvent(payload) {
       const cmd = String(args.CommandLine || args.commandLine || args.command || args.cmd || "");
       const verdict = checkCommandSafety(cmd);
       if (!verdict.allow) {
-        return { action: "deny", reason: verdict.reason };
+        return { action: "deny", gate: "safety-guard", reason: verdict.reason };
       }
       markSessionCommandMutation(repoRoot, artifactDir, cmd, sessionId);
       return { action: "allow" };
     }
 
-    // File read/write safety + Golden Lock (including Codex apply_patch & Claude MultiEdit)
+    // File read/write safety + Golden Lock + Preventive Mojibake Guard (including Codex apply_patch & Claude MultiEdit)
     if (["write_file", "edit_file", "write", "edit", "multiedit", "apply_patch", "read_file", "read"].includes(toolName)) {
       const targetPaths = [];
       const singlePath = String(args.Path || args.path || args.file_path || args.filePath || args.TargetFile || args.targetFile || "").trim();
@@ -497,6 +586,7 @@ export function handleCoreEvent(payload) {
         if (isSensitivePath(filePath)) {
           return {
             action: "deny",
+            gate: "safety-guard",
             reason: `SAFETY GUARD BLOCKED: Access to sensitive secret/credential path "${filePath}" is denied.`,
           };
         }
@@ -505,11 +595,33 @@ export function handleCoreEvent(payload) {
           if (lock) {
             return {
               action: "ask",
+              gate: "golden-lock",
               reason:
                 `GOLDEN LOCK PROTECTION: "${lock.path}" is marked as an accepted artifact` +
                 (lock.reason ? ` (${lock.reason})` : "") +
                 ". Confirm that the user explicitly asked to modify it.",
             };
+          }
+          // Preventive mojibake check BEFORE corrupted UTF-8/CP1251/CP866 hits disk
+          const normBase = path.basename(filePath).toLowerCase();
+          if (isTextFile(filePath) && normBase !== "text-policy.mjs" && normBase !== "test-template.mjs") {
+            const textsToCheck = [];
+            if (typeof args.Content === "string") textsToCheck.push(args.Content);
+            if (typeof args.content === "string") textsToCheck.push(args.content);
+            if (typeof args.Replacement === "string") textsToCheck.push(args.Replacement);
+            if (typeof args.new_string === "string") textsToCheck.push(args.new_string);
+            if (Array.isArray(args.Edits)) {
+              for (const ed of args.Edits) {
+                if (typeof ed?.Replacement === "string") textsToCheck.push(ed.Replacement);
+              }
+            }
+            if (textsToCheck.some((t) => hasMojibake(t))) {
+              return {
+                action: "deny",
+                gate: "mojibake-prevent",
+                reason: `TEXT POLICY GUARD BLOCKED: Write to "${filePath}" contains corrupted encoding / mojibake (U+FFFD or CP1251/CP866-decoded UTF-8). Rewrite in clean UTF-8 without mojibake.`,
+              };
+            }
           }
         }
       }
@@ -542,18 +654,19 @@ export function handleCoreEvent(payload) {
         .join("\n");
       return {
         action: "continue",
+        gate: "text-policy",
         reason: `TEXT POLICY GATE: File(s) modified in this session violate UTF-8/LF policy:\n${details}\nFix encoding/line endings before finishing.`,
       };
     }
 
-    // Cross-project sync gate (0ms no-op if .agents/linked-projects.json is absent)
-    const linkVerdict = evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChanged);
+    // Cross-project sync gate (0ms no-op if .agents/linked-projects.json is absent; advisory watch-only skips subagents & default Stop)
+    const linkVerdict = evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChanged, { isSubagent });
     if (linkVerdict.action !== "noop") {
       return linkVerdict;
     }
 
-    // Smart one-shot Honesty Self-Audit Gate (fires 1x per substantial wave >=3 non-doc files)
-    const honestyVerdict = evaluateHonestyGateForStop(repoRoot, artifactDir, sessionId, sessionChanged);
+    // Smart one-shot Honesty Self-Audit Gate (main chats only; counts strictly agent-authored state.touched >=5 non-doc files)
+    const honestyVerdict = evaluateHonestyGateForStop(repoRoot, artifactDir, sessionId, isSubagent);
     if (honestyVerdict.action !== "noop") {
       return honestyVerdict;
     }

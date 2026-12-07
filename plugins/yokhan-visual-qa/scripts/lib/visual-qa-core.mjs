@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { resolveRepoRoot, getSessionChangedFiles } from "./hook-core.mjs";
 
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
-const IGNORED_PREVIEW_RE = /(?:^|[_-])(?:preview|sheet|board|compare|comparison|proof|grid|contact|before|after|composite|diff|mockup|collage|screenshot|screen)(?:[_.-]|$)/i;
+const IGNORED_PREVIEW_RE = /(?:^|[_-])(?:preview|sheet|board|compare|comparison|proof|grid|contact|before|after|composite|diff|mockup|collage|screenshot|screen|step\d*|crop|render|turntable|debug|tmp|test|check|frame|clay|overlay|wireframe|diag|audit)(?:[_.-]|$)/i;
 const UI_EXTS = new Set([".css", ".scss", ".tsx", ".jsx", ".vue", ".svelte", ".html"]);
 
 const DEFAULT_AXES = [
@@ -78,15 +78,15 @@ export function saveQaState(artifactDir, state) {
 function listTopLevelImages(artifactDir) {
   const out = {};
   if (!artifactDir || !fs.existsSync(artifactDir)) return out;
-  const skipSubdirs = new Set(["scratch", ".system_generated", "browser_sandbox"]);
+  const skipSubdirs = new Set(["scratch", ".system_generated", "browser_sandbox", ".user_uploaded", "browser_evidence", "tmp", "renders"]);
   function walk(dir, depth) {
-    if (depth > 2) return;
+    if (depth > 1) return;
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const ent of entries) {
       const full = path.join(dir, ent.name);
       if (ent.isDirectory()) {
-        if (!skipSubdirs.has(ent.name)) walk(full, depth + 1);
+        if (!skipSubdirs.has(ent.name) && !ent.name.startsWith(".")) walk(full, depth + 1);
         continue;
       }
       if (!ent.isFile()) continue;
@@ -104,6 +104,8 @@ function listTopLevelImages(artifactDir) {
   return out;
 }
 
+const IMAGE_GEN_WINDOW_MS = 5 * 60 * 1000;
+
 function syncNewImages(artifactDir, state) {
   if (!state.lastDispatchAt) return [];
   const current = listTopLevelImages(artifactDir);
@@ -113,7 +115,8 @@ function syncNewImages(artifactDir, state) {
     const isNew = !base;
     const isUpdated = base && info.mtimeMs > Number(base.mtimeMs || 0) + 250;
     const isAfter = info.mtimeMs >= state.lastDispatchAt - 2000;
-    if ((isNew || isUpdated) && isAfter) {
+    const withinWindow = info.mtimeMs <= state.lastDispatchAt + IMAGE_GEN_WINDOW_MS;
+    if ((isNew || isUpdated) && isAfter && withinWindow) {
       if (!state.tracked[k] || isUpdated) {
         state.tracked[k] = { path: info.path, name: info.name, mtimeMs: info.mtimeMs };
         if (isUpdated) {
@@ -368,24 +371,17 @@ export function handleVisualQaEvent(payload, options = {}) {
     for (const u of unprompted) state.prompted[u.key] = Date.now();
     saveQaState(artifactDir, state);
 
-    const cfg = loadVisualConfig(repoRoot);
-    const axes = Array.isArray(cfg?.axes) && cfg.axes.length > 0 ? cfg.axes : DEFAULT_AXES;
     const sample = unprompted[0].path;
+    const listPreview = unprompted.slice(0, 6).map((u) => `\`${u.name}\``).join(", ") + (unprompted.length > 6 ? ` (+${unprompted.length - 6} more)` : "");
     const msg = [
-      "VISUAL QA GATE — CRITICAL INSPECTION REQUIRED BEFORE USE:",
-      "New generated image(s):",
-      ...unprompted.map((u) => `- \`${u.path}\``),
-      "",
-      "1. Open EVERY generated asset via `read_file` and inspect critically against the user's Keep-List & reference (assume defects exist until disproved):",
-      ...axes.map((a) => `   - ${a}`),
-      "2. After ANY user rejection (or for hero banners/key art), spawn a fresh read-only `visual-critic` (`TypeName: \"research\"`, `Model: \"flash\"`) — author self-approval is forbidden.",
-      "3. Record an honest verdict before wiring or replying (NEVER strip real defects into `--defects none` to bypass a gate):",
-      `   ${verdictCmd} --state "${getQaStatePath(artifactDir)}" --file "${sample}" --verdict PASS|FAIL|ESCALATE_USER --defects "<none or exact defects>" --fix "<correction if FAIL>"`,
+      `VISUAL QA GATE: Inspect ${listPreview} via \`read_file\` against Keep-List & reference (proportions, lighting, edges/halos, live-UI fit).`,
+      "After any user rejection (or for hero art), verify with a fresh read-only `visual-critic` (`research`, `flash`).",
+      `Before shipping into project assets, record PASS/FAIL: ${verdictCmd} --state "${getQaStatePath(artifactDir)}" --file "${sample}" --verdict PASS|FAIL|ESCALATE_USER --defects "<none or defects>"`,
     ].join("\n");
-    return { action: "inject", message: msg };
+    return { action: "inject", gate: "visual-qa-preinv", message: msg };
   }
 
-  // 4. Stop: check unaudited generated images + optional project DS check on UI diff
+  // 4. Stop: block ONLY if generated images were never opened via read_file (inspected drafts being discussed with user pass; shipping to assets is strictly gated by PreToolUse)
   if (eventName === "Stop") {
     const reason = String(payload?.terminationReason || "");
     if ((reason && reason !== "NO_TOOL_CALL") || Boolean(payload?.continuationActive)) {
@@ -397,12 +393,14 @@ export function handleVisualQaEvent(payload, options = {}) {
       syncNewImages(artifactDir, state);
       saveQaState(artifactDir, state);
       const { unaudited } = getUnresolved(state);
-      if (unaudited.length > 0) {
+      const uninspected = unaudited.filter((u) => !u.inspected);
+      if (uninspected.length > 0) {
         return {
           action: "continue",
+          gate: "visual-qa-stop",
           reason:
-            `VISUAL QA GATE: Generated image(s) (${unaudited.map((u) => u.name).join(", ")}) have not completed visual QA. ` +
-            `Inspect with read_file and record PASS/FAIL/ESCALATE_USER via ${verdictCmd} before finishing.`,
+            `VISUAL QA GATE: Generated image(s) (${uninspected.map((u) => u.name).join(", ")}) have not been inspected with read_file yet. ` +
+            `Open with read_file (and record PASS/FAIL via ${verdictCmd} before shipping into project assets).`,
         };
       }
     }

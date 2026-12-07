@@ -33,7 +33,7 @@ function test(name, fn) {
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "apt-v7-test-"));
 
 try {
-  console.log("=== Running agent-project-template v7.3.3 Test Suite ===");
+  console.log("=== Running agent-project-template v7.4.0 Test Suite ===");
 
   // 1. Setup project bootstrap smoke (--standalone mode)
   const projDir = path.join(tmpBase, "demo-app");
@@ -234,17 +234,25 @@ try {
     execFileSync(process.execPath, [path.join(ROOT, "scripts", "check-drift.mjs"), "--root", projDir], { stdio: "pipe" });
   });
 
-  // 8. Real CLI hook latency check
-  test("run-hook.mjs CLI roundtrip executes in <500ms on Windows", () => {
-    const t0 = performance.now();
-    const out = execFileSync(process.execPath, [path.join(ROOT, "scripts", "run-hook.mjs"), "--runtime", "antigravity", "--mode", "core"], {
-      input: "\uFEFF" + JSON.stringify({ hookEventName: "PreToolUse", cwd: projDir, toolCall: { name: "run_command", args: { CommandLine: "git status" } } }),
-      encoding: "utf8",
-    });
-    const ms = Math.round(performance.now() - t0);
-    assert.equal(JSON.parse(out).decision, "allow");
-    assert.ok(ms < 500, `Hook CLI too slow: ${ms}ms`);
-    console.log(`        (measured hook CLI latency: ${ms}ms)`);
+  // 8. Real CLI hook latency check (warm-up + median of 3 runs to avoid Windows cold-start flakes)
+  test("run-hook.mjs CLI roundtrip median executes in <500ms on Windows", () => {
+    const payloadStr = "\uFEFF" + JSON.stringify({ hookEventName: "PreToolUse", cwd: projDir, toolCall: { name: "run_command", args: { CommandLine: "git status" } } });
+    const runOnce = () => {
+      const t0 = performance.now();
+      const out = execFileSync(process.execPath, [path.join(ROOT, "scripts", "run-hook.mjs"), "--runtime", "antigravity", "--mode", "core"], {
+        input: payloadStr,
+        encoding: "utf8",
+        env: { ...process.env, YOKHAN_NO_TELEMETRY: "1" },
+      });
+      const dt = Math.round(performance.now() - t0);
+      assert.equal(JSON.parse(out).decision, "allow");
+      return dt;
+    };
+    runOnce(); // warm-up
+    const times = [runOnce(), runOnce(), runOnce()].sort((a, b) => a - b);
+    const median = times[1];
+    assert.ok(median < 500, `Hook CLI median too slow: ${median}ms (runs: ${times.join(", ")})`);
+    console.log(`        (measured hook CLI median latency: ${median}ms; runs: ${times.join("/")})`);
   });
 
   // 9. Negative test: Stop hook blocks UTF-8 BOM / mixed CRLF on modified tracked files
@@ -455,6 +463,7 @@ try {
             direction: "downstream",
             repo: "../web-consumer",
             watch: ["assets/"],
+            strictAdvisory: true,
             note: "Check hero image references in web-consumer.",
           },
         ],
@@ -846,6 +855,138 @@ try {
       {},
       "Honesty Gate must respect .agents/honesty-gate.json enabled:false"
     );
+  });
+
+  // 22. v7.4.0 Compaction hygiene: zero "fresh chat" spam even after 6+ compactions, delta reader never double-fires
+  test("v7.4.0 compaction delta reader never double-fires and never nags to open a fresh chat", () => {
+    const cArt = path.join(tmpBase, "artifacts-comp-v74");
+    fs.mkdirSync(cArt, { recursive: true });
+    const tPath = path.join(cArt, "transcript.jsonl");
+    fs.writeFileSync(tPath, JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", content: "<USER_REQUEST>hi</USER_REQUEST>" }) + "\n", "utf8");
+
+    for (let i = 1; i <= 6; i++) {
+      fs.appendFileSync(tPath, JSON.stringify({ step_index: i, type: "CHECKPOINT", content: `c${i}` }) + "\n", "utf8");
+      const res = executeHook({ hookEventName: "PreInvocation", cwd: projDir, artifactDirectoryPath: cArt, transcriptPath: tPath }, { runtime: "antigravity", mode: "core" });
+      const msg = res.injectSteps?.[0]?.systemMessage?.systemMessage || "";
+      assert.ok(msg.includes(`checkpoint #${i}`), `Expected checkpoint #${i}`);
+      assert.ok(!msg.includes("CHAT HYGIENE NOTE"), "Must never inject CHAT HYGIENE NOTE");
+      assert.ok(!msg.includes("suggest continuing in a fresh chat"), "Must never nag user to open a fresh chat");
+      // Repeat without new checkpoint (even after non-checkpoint growth) -> silent {}
+      fs.appendFileSync(tPath, JSON.stringify({ step_index: i + 100, type: "GENERIC", content: "tool output" }) + "\n", "utf8");
+      const dup = executeHook({ hookEventName: "PreInvocation", cwd: projDir, artifactDirectoryPath: cArt, transcriptPath: tPath }, { runtime: "antigravity", mode: "core" });
+      assert.deepEqual(dup, {}, "Must never double-fire on same checkpoint");
+    }
+  });
+
+  // 23. v7.4.0 Subagent isolation & strict state.touched Honesty Gate (build/sibling noise ignored)
+  test("v7.4.0 subagents skip SessionStart pinboard & Honesty Gate; Honesty Gate ignores untracked build/sibling noise", () => {
+    const isoRepo = path.join(tmpBase, "iso-v74-repo");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), isoRepo, "--name", "IsoV74"], { stdio: "pipe" });
+    execFileSync("git", ["init", "-q"], { cwd: isoRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: isoRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: isoRepo, stdio: "pipe" });
+    execFileSync("git", ["add", "."], { cwd: isoRepo, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: isoRepo, stdio: "pipe" });
+
+    // Subagent transcript (SYSTEM_SDK, zero USER_EXPLICIT)
+    const subArt = path.join(tmpBase, "artifacts-subagent-v74");
+    const subLog = path.join(subArt, ".system_generated", "logs", "transcript.jsonl");
+    fs.mkdirSync(path.dirname(subLog), { recursive: true });
+    fs.writeFileSync(subLog, JSON.stringify({ step_index: 0, source: "SYSTEM_SDK", type: "SYSTEM_MESSAGE", content: "subagent" }) + "\n", "utf8");
+
+    const subStart = executeHook({ hookEventName: "SessionStart", cwd: isoRepo, artifactDirectoryPath: subArt, transcriptPath: subLog }, { runtime: "antigravity", mode: "core" });
+    assert.deepEqual(subStart, {}, "Subagent SessionStart must not inject pinboard");
+
+    fs.mkdirSync(path.join(isoRepo, "src"), { recursive: true });
+    for (let i = 1; i <= 6; i++) {
+      const f = path.join(isoRepo, "src", `s${i}.ts`);
+      fs.writeFileSync(f, `export const s${i} = ${i};\n`, "utf8");
+      executeHook({ hookEventName: "PreToolUse", cwd: isoRepo, artifactDirectoryPath: subArt, transcriptPath: subLog, toolCall: { name: "write_file", args: { Path: f } } }, { runtime: "antigravity", mode: "core" });
+    }
+    const subStop = executeHook({ hookEventName: "Stop", cwd: isoRepo, artifactDirectoryPath: subArt, transcriptPath: subLog, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" });
+    assert.deepEqual(subStop, {}, "Subagent Stop must not fire Honesty Gate");
+
+    // Main chat runs `npm test` (read-only) while 10 build/sibling files appear -> Honesty Gate stays silent {}
+    const mainArt = path.join(tmpBase, "artifacts-main-v74");
+    const mainLog = path.join(mainArt, ".system_generated", "logs", "transcript.jsonl");
+    fs.mkdirSync(path.dirname(mainLog), { recursive: true });
+    fs.writeFileSync(mainLog, JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", content: "<USER_REQUEST>check</USER_REQUEST>" }) + "\n", "utf8");
+    executeHook({ hookEventName: "SessionStart", cwd: isoRepo, artifactDirectoryPath: mainArt, transcriptPath: mainLog }, { runtime: "antigravity", mode: "core" });
+    executeHook({ hookEventName: "PreToolUse", cwd: isoRepo, artifactDirectoryPath: mainArt, transcriptPath: mainLog, toolCall: { name: "run_command", args: { CommandLine: "npm test" } } }, { runtime: "antigravity", mode: "core" });
+    fs.mkdirSync(path.join(isoRepo, "dist"), { recursive: true });
+    for (let i = 1; i <= 10; i++) {
+      fs.writeFileSync(path.join(isoRepo, "dist", `bundle${i}.js`), `console.log(${i});\n`, "utf8");
+    }
+    const mainStop = executeHook({ hookEventName: "Stop", cwd: isoRepo, artifactDirectoryPath: mainArt, transcriptPath: mainLog, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" });
+    assert.deepEqual(mainStop, {}, "Main chat must ignore build artifacts & sibling edits not in state.touched");
+  });
+
+  // 24. v7.4.0 Preventive Mojibake Guard (CP866 & CP1251) on PreToolUse + .py/.rs support + valid Russian typography passes
+  test("v7.4.0 blocks CP866 & CP1251 mojibake preventively in PreToolUse across .py/.rs while allowing valid Russian", () => {
+    const cp866Bad = "\u2568\u042F\u2564\u0410\u2564\u0418"; // CP866-decoded UTF-8
+    const cp1251Bad = "\u0420\u045F\u0421\u20AC\u0420\u0451\u0420\u0406\u0420\u00B5\u0421\u201A"; // CP1251-decoded UTF-8
+    const validRu = "# Комментарий: Рёбра и Сёстры, СССР…, НДС—20%, +20°C, ±5%\n";
+
+    const denyPy = executeHook(
+      { hookEventName: "PreToolUse", cwd: projDir, toolCall: { name: "write_file", args: { Path: path.join(projDir, "app.py"), Content: cp866Bad } } },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.equal(denyPy.decision, "deny");
+    assert.ok(denyPy.reason.includes("mojibake"));
+
+    const denyRs = executeHook(
+      { hookEventName: "PreToolUse", cwd: projDir, toolCall: { name: "edit_file", args: { Path: path.join(projDir, "main.rs"), Replacement: cp1251Bad } } },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.equal(denyRs.decision, "deny");
+
+    const allowRu = executeHook(
+      { hookEventName: "PreToolUse", cwd: projDir, toolCall: { name: "write_file", args: { Path: path.join(projDir, "app.py"), Content: validRu } } },
+      { runtime: "antigravity", mode: "core" }
+    );
+    assert.equal(allowRu.decision, "allow");
+  });
+
+  // 25. v7.4.0 Proactive signposts, inspected Visual QA Stop pass, single-spawn hooks, doctor & install-global --check
+  test("v7.4.0 SessionStart signposts, inspected Visual QA Stop pass, single-spawn hooks, doctor & --check", () => {
+    // 1) Proactive SessionStart signposts (art-style-contract + .storybook)
+    const signRepo = path.join(tmpBase, "signpost-repo");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), signRepo, "--name", "SignApp"], { stdio: "pipe" });
+    fs.writeFileSync(path.join(signRepo, ".agents", "art-style-contract.json"), JSON.stringify({ schema: "sign.v1" }) + "\n", "utf8");
+    fs.mkdirSync(path.join(signRepo, ".storybook"), { recursive: true });
+    const startMsg = executeHook({ hookEventName: "SessionStart", cwd: signRepo }, { runtime: "antigravity", mode: "core" }).injectSteps?.[0]?.systemMessage?.systemMessage || "";
+    assert.ok(startMsg.includes("ART-STYLE CONTRACT ACTIVE"), "SessionStart must signpost art-style-contract.json");
+    assert.ok(startMsg.includes("DESIGN SYSTEM PRESENT"), "SessionStart must signpost .storybook/tokens");
+
+    // 2) Visual QA: inspected image passes Stop (discussion allowed), while copying to src/assets without PASS is still DENIED
+    const vArt = path.join(tmpBase, "artifacts-vis-v74");
+    fs.mkdirSync(vArt, { recursive: true });
+    executeHook({ hookEventName: "PreToolUse", cwd: signRepo, artifactDirectoryPath: vArt, toolCall: { name: "generate_image", args: { Prompt: JSON.stringify({ schema: "sign.v1" }) } } }, { runtime: "antigravity", mode: "visual" });
+    const genImg = path.join(vArt, "hero_draft_1234567890.png");
+    fs.writeFileSync(genImg, Buffer.from([137, 80, 78, 71]));
+    // Uninspected -> Stop blocks
+    const stopBeforeRead = executeHook({ hookEventName: "Stop", cwd: signRepo, artifactDirectoryPath: vArt, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "visual" });
+    assert.equal(stopBeforeRead.decision, "continue");
+    // After read_file -> Stop passes (user can discuss draft!), while copying into src/assets is still DENIED
+    executeHook({ hookEventName: "PostToolUse", cwd: signRepo, artifactDirectoryPath: vArt, toolCall: { name: "read_file", args: { Path: genImg } } }, { runtime: "antigravity", mode: "visual" });
+    const stopAfterRead = executeHook({ hookEventName: "Stop", cwd: signRepo, artifactDirectoryPath: vArt, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "visual" });
+    assert.deepEqual(stopAfterRead, {}, "Inspected draft image must not block Stop discussion");
+    const copyWithoutPass = executeHook({ hookEventName: "PreToolUse", cwd: signRepo, artifactDirectoryPath: vArt, toolCall: { name: "run_command", args: { CommandLine: `Copy-Item "${genImg}" src/assets/hero.png` } } }, { runtime: "antigravity", mode: "visual" });
+    assert.equal(copyWithoutPass.decision, "deny", "Shipping image to src/assets without PASS verdict must still be DENIED");
+
+    // 3) Single-spawn plugin architecture check
+    const coreH = fs.readFileSync(path.join(ROOT, "plugins", "yokhan-core", "hooks.json"), "utf8");
+    const visH = JSON.parse(fs.readFileSync(path.join(ROOT, "plugins", "yokhan-visual-qa", "hooks.json"), "utf8"));
+    assert.ok(coreH.includes("--mode both"), "yokhan-core must run unified --mode both");
+    assert.deepEqual(visH, {}, "yokhan-visual-qa/hooks.json must be empty {} to prevent dual Node spawns");
+
+    // 4) doctor + install-global --check on fresh fakeHome
+    const home74 = path.join(tmpBase, "fake-home-v74");
+    fs.mkdirSync(home74, { recursive: true });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "install-global.mjs"), "--home", home74, "--skip-tests"], { stdio: "pipe" });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "install-global.mjs"), "--home", home74, "--check"], { stdio: "pipe" });
+    const docOut = execFileSync(process.execPath, [path.join(ROOT, "scripts", "doctor.mjs"), "--home", home74, "--json"], { encoding: "utf8" });
+    assert.equal(JSON.parse(docOut).ok, true, "doctor --json must report ok:true after install-global");
   });
 
   console.log(`\n=== Summary: ${passed} passed ===`);

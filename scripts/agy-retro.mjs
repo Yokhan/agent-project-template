@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Antigravity Weekly Retrospective & Telemetry Analyzer (privacy-safe: outputs only
- * aggregate counts and categories, never raw prompts or private client content).
+ * Antigravity Weekly Retrospective & Template Health Dashboard (v7.4.0, privacy-safe:
+ * outputs only aggregate counts and categories, never raw prompts or private client content).
+ * Splits main user chats vs subagents and tracks hook signal-to-noise metrics.
  *
  * Usage: node scripts/agy-retro.mjs [--days 7] [--json]
  */
@@ -21,22 +22,43 @@ if (!fs.existsSync(brainDir)) {
 }
 
 const cutoffMs = Date.now() - days * 86400 * 1000;
-const frictionRe = /(?:почему|зачем|опять|снова|не так|не работает|сломал|забыл|не надо|хватит|стоп|плохо|ужас|переделай|криво|завис|не просил|неправильно|не проверил|пропустил|фейк|халтур)/i;
+const frictionRe = /(?:почему|зачем|опять|снова|не так|не работает|сломал|забыл|не надо|хватит|стоп|плохо|ужас|переделай|криво|завис|не просил|неправильно|не проверил|пропустил|фейк|халтур|спам|бред)/i;
 
 const stats = {
   windowDays: days,
-  chatsAnalyzed: 0,
+  sessionsAnalyzed: 0,
+  mainChats: 0,
+  subagentSessions: 0,
   userMessages: 0,
   frictionMessages: 0,
-  compactions: 0,
-  megaChatsGe5Compactions: 0,
+  compactionsMain: 0,
+  compactionsSubagent: 0,
   commandsTotal: 0,
   commandsFailed: 0,
   powershellQuotingOrBashErrors: 0,
   subagentsTotal: 0,
   subagentsFlash: 0,
   subagentsInherit: 0,
-  hookTriggers: 0,
+  browserCallsMain: 0,
+  hooks: {
+    sessionStartMain: 0,
+    sessionStartSubagent: 0,
+    compactionInject: 0,
+    chatHygieneSpam: 0,
+    honestyGateMain: 0,
+    honestyGateSubagent: 0,
+    visualQaPreInv: 0,
+    visualQaStop: 0,
+    visualQaDeny: 0,
+    crossSyncFail: 0,
+    crossSyncAdvisoryMain: 0,
+    crossSyncAdvisorySubagent: 0,
+    textPolicyGate: 0,
+    mojibakePrevent: 0,
+    artStyleDenied: 0,
+    goldenLockAsk: 0,
+    safetyDeny: 0,
+  },
   frictionCategories: {
     visualQa: 0,
     designSystem: 0,
@@ -55,18 +77,24 @@ for (const ent of fs.readdirSync(brainDir, { withFileTypes: true })) {
   const st = fs.statSync(tPath);
   if (st.mtimeMs < cutoffMs) continue;
 
-  stats.chatsAnalyzed++;
-  let chatCompactions = 0;
-  let chatUserIdx = 0;
+  stats.sessionsAnalyzed++;
   const lines = fs.readFileSync(tPath, "utf8").split(/\r?\n/).filter(Boolean);
+  const firstHead = lines.slice(0, 2).join("\n");
+  const isSubagent =
+    firstHead.includes('"source":"SYSTEM_SDK"') ||
+    (firstHead.includes('"type":"SYSTEM_MESSAGE"') && !firstHead.includes('"source":"USER_EXPLICIT"') && !firstHead.includes('"type":"USER_INPUT"'));
 
+  if (isSubagent) stats.subagentSessions++;
+  else stats.mainChats++;
+
+  let chatUserIdx = 0;
   for (const line of lines) {
     let o;
     try { o = JSON.parse(line); } catch { continue; }
     if (o.type === "CHECKPOINT") {
-      stats.compactions++;
-      chatCompactions++;
-    } else if (o.type === "USER_INPUT" && typeof o.content === "string") {
+      if (isSubagent) stats.compactionsSubagent++;
+      else stats.compactionsMain++;
+    } else if (!isSubagent && o.type === "USER_INPUT" && typeof o.content === "string" && !o.content.includes("<SYSTEM_MESSAGE>")) {
       chatUserIdx++;
       stats.userMessages++;
       const clean = o.content
@@ -80,7 +108,7 @@ for (const ent of fs.readdirSync(brainDir, { withFileTypes: true })) {
         if (/фейк|халтур|не доделал|поверхност|мало поменял|сыро/i.test(clean)) stats.frictionCategories.fakeDone++;
         if (/завис|висит|висящ|долго|виснет/i.test(clean)) stats.frictionCategories.hangs++;
         if (/теряешь контекст|забыл|уже меняли|куда дел/i.test(clean)) stats.frictionCategories.contextLoss++;
-        if (/не просил|зачем ты|не надо|лишн/i.test(clean)) stats.frictionCategories.scopeOverstep++;
+        if (/не просил|зачем ты|не надо|лишн|спам/i.test(clean)) stats.frictionCategories.scopeOverstep++;
       }
     } else if (o.type === "PLANNER_RESPONSE" && Array.isArray(o.tool_calls)) {
       for (const tc of o.tool_calls) {
@@ -92,6 +120,7 @@ for (const ent of fs.readdirSync(brainDir, { withFileTypes: true })) {
           const m = String(a.Model || "inherit").replace(/^["']|["']$/g, "").toLowerCase();
           if (m === "flash" || m === "flash_lite") stats.subagentsFlash++;
           else stats.subagentsInherit++;
+          if (!isSubagent && String(a.TypeName || "").toLowerCase() === "browser") stats.browserCallsMain++;
         }
       }
     } else if (o.type === "GENERIC" && typeof o.content === "string") {
@@ -101,12 +130,33 @@ for (const ent of fs.readdirSync(brainDir, { withFileTypes: true })) {
           stats.powershellQuotingOrBashErrors++;
         }
       }
-      if (/GOLDEN LOCK PROTECTION|VISUAL QA GATE|STYLE-DNA GUARD|SAFETY GUARD BLOCKED|CRITICAL ASSET QA GATE/i.test(o.content)) {
-        stats.hookTriggers++;
-      }
     }
+
+    // Hook signal-to-noise counters
+    if (line.includes("ACTIVE PROJECT PINBOARD")) {
+      if (isSubagent) stats.hooks.sessionStartSubagent++;
+      else stats.hooks.sessionStartMain++;
+    }
+    if (line.includes("COMPACTION DETECTED")) stats.hooks.compactionInject++;
+    if (line.includes("CHAT HYGIENE NOTE")) stats.hooks.chatHygieneSpam++;
+    if (line.includes("HONESTY SELF-AUDIT GATE")) {
+      if (isSubagent) stats.hooks.honestyGateSubagent++;
+      else stats.hooks.honestyGateMain++;
+    }
+    if (line.includes("VISUAL QA GATE") && line.includes("Stop hook blocked")) stats.hooks.visualQaStop++;
+    else if (line.includes("VISUAL QA GATE")) stats.hooks.visualQaPreInv++;
+    if (line.includes("VISUAL QA GATE BLOCKED")) stats.hooks.visualQaDeny++;
+    if (line.includes("CROSS-PROJECT SYNC GATE FAILED")) stats.hooks.crossSyncFail++;
+    if (line.includes("CROSS-PROJECT SYNC CHECK")) {
+      if (isSubagent) stats.hooks.crossSyncAdvisorySubagent++;
+      else stats.hooks.crossSyncAdvisoryMain++;
+    }
+    if (line.includes("TEXT POLICY GATE")) stats.hooks.textPolicyGate++;
+    if (line.includes("TEXT POLICY GUARD BLOCKED")) stats.hooks.mojibakePrevent++;
+    if (line.includes("ART-STYLE JSON HOOK BLOCKED") || line.includes("STYLE-DNA GUARD BLOCKED")) stats.hooks.artStyleDenied++;
+    if (line.includes("GOLDEN LOCK PROTECTION")) stats.hooks.goldenLockAsk++;
+    if (line.includes("SAFETY GUARD BLOCKED")) stats.hooks.safetyDeny++;
   }
-  if (chatCompactions >= 5) stats.megaChatsGe5Compactions++;
 }
 
 const pct = (a, b) => (b > 0 ? Number(((a / b) * 100).toFixed(1)) : 0);
@@ -117,18 +167,19 @@ const summary = {
     commandFailRatePct: pct(stats.commandsFailed, stats.commandsTotal),
     shellSyntaxShareOfFailuresPct: pct(stats.powershellQuotingOrBashErrors, stats.commandsFailed),
     flashSubagentSharePct: pct(stats.subagentsFlash, stats.subagentsTotal),
+    browserCallsPerMainChat: stats.mainChats > 0 ? Number((stats.browserCallsMain / stats.mainChats).toFixed(2)) : 0,
   },
 };
 
 if (asJson) {
   console.log(JSON.stringify(summary, null, 2));
-  process.exit(0);
+} else {
+  console.log(`=== Antigravity Retro & Template Health (last ${days}d) ===`);
+  console.log(`Sessions: ${stats.sessionsAnalyzed} total (${stats.mainChats} main chats, ${stats.subagentSessions} subagents)`);
+  console.log(`Main user turns: ${stats.userMessages} | Friction: ${stats.frictionMessages} (${summary.rates.frictionRatePct}%) | Compactions (main/sub): ${stats.compactionsMain}/${stats.compactionsSubagent}`);
+  console.log(`Commands: ${stats.commandsTotal} | Failed: ${stats.commandsFailed} (${summary.rates.commandFailRatePct}%) | PowerShell/bash syntax: ${stats.powershellQuotingOrBashErrors}`);
+  console.log(`Subagents spawned: ${stats.subagentsTotal} | Flash tier: ${stats.subagentsFlash} (${summary.rates.flashSubagentSharePct}%) | Browser calls (main): ${stats.browserCallsMain} (${summary.rates.browserCallsPerMainChat}/chat)`);
+  console.log(`Hooks — Honesty(main/sub): ${stats.hooks.honestyGateMain}/${stats.hooks.honestyGateSubagent} | HygieneSpam: ${stats.hooks.chatHygieneSpam} | VisQA(pre/stop/deny): ${stats.hooks.visualQaPreInv}/${stats.hooks.visualQaStop}/${stats.hooks.visualQaDeny}`);
+  console.log(`Hooks — CrossSync(fail/advMain/advSub): ${stats.hooks.crossSyncFail}/${stats.hooks.crossSyncAdvisoryMain}/${stats.hooks.crossSyncAdvisorySubagent} | TextPolicy/Mojibake: ${stats.hooks.textPolicyGate}/${stats.hooks.mojibakePrevent} | ArtStyleDenied: ${stats.hooks.artStyleDenied}`);
+  console.log("Friction categories:", Object.entries(stats.frictionCategories).map(([k, v]) => `${k}=${v}`).join(", "));
 }
-
-console.log(`=== Antigravity Retrospective (last ${days} days, ${stats.chatsAnalyzed} chats) ===`);
-console.log(`User turns:        ${stats.userMessages} | Friction turns: ${stats.frictionMessages} (${summary.rates.frictionRatePct}% — target < 15%)`);
-console.log(`Commands:          ${stats.commandsTotal} | Failed: ${stats.commandsFailed} (${summary.rates.commandFailRatePct}% — target < 4%) | Shell/PS quoting: ${stats.powershellQuotingOrBashErrors} (${summary.rates.shellSyntaxShareOfFailuresPct}% of failures)`);
-console.log(`Compactions:       ${stats.compactions} total | Mega-chats (>=5 compactions): ${stats.megaChatsGe5Compactions}`);
-console.log(`Subagents:         ${stats.subagentsTotal} total | flash: ${stats.subagentsFlash} (${summary.rates.flashSubagentSharePct}%) | inherit/pro: ${stats.subagentsInherit}`);
-console.log(`Hook catches:      ${stats.hookTriggers}`);
-console.log("Top friction buckets:", JSON.stringify(stats.frictionCategories));

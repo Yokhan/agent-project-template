@@ -1,5 +1,5 @@
 # Agent Instructions
-<!-- Template Version: 7.3.3 -->
+<!-- Template Version: 7.4.0 -->
 
 Unified, frontier-model-first engineering rules for **Antigravity (Gemini)**, **Claude Code**, and **Codex CLI**.
 Load specialized skills from `.agents/skills/` (or `~/.yokhan-agent/skills/`) on demand — keep routine edits fast without skipping domain/copy/visual skills.
@@ -26,7 +26,7 @@ Load specialized skills from `.agents/skills/` (or `~/.yokhan-agent/skills/`) on
 
 - **Quick Task:** act directly with zero planning ceremony.
 - **Audit / Status vs Spec / Fix Plan:** natural RU/EN requests ("критический разбор", "что реально работает", "план исправлений по волнам") auto-load `deep-product-audit`.
-- **Waves:** pin active goals, decisions, and bans in `tasks/pinboard.md` (≤60 lines; hooks auto-reinject on start & compaction) and keep `tasks/current.md` ≤100 lines. After **5+ compactions**, update `pinboard.md` and suggest a fresh chat.
+- **Waves:** pin active goals, decisions, and bans in `tasks/pinboard.md` (≤60 lines; hooks auto-reinject on start & compaction) and keep `tasks/current.md` ≤100 lines. Never nag the user to open a new chat on compaction.
 
 ## Parallel Execution & Hardware Limits
 

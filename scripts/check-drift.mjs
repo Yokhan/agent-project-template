@@ -23,13 +23,17 @@ function lineCount(rel) {
   return fs.readFileSync(p, "utf8").split(/\r?\n/).length;
 }
 
-// 1. Hot-memory and handoff budgets
+// 1. Hot-memory and handoff budgets (aligned with validate-template.mjs)
 const agentsLines = lineCount("AGENTS.md");
 if (agentsLines === 0) errors.push("Missing AGENTS.md");
-else if (agentsLines > 120) warnings.push(`AGENTS.md has ${agentsLines} lines (recommended <= 120)`);
+else {
+  if (agentsLines > 120) warnings.push(`AGENTS.md has ${agentsLines} lines (recommended <= 120)`);
+  const agentsBytes = Buffer.byteLength(fs.readFileSync(path.join(ROOT, "AGENTS.md"), "utf8"), "utf8");
+  if (agentsBytes > 7200) warnings.push(`AGENTS.md is ${agentsBytes} bytes (recommended <= 7200 bytes)`);
+}
 
 const pinLines = lineCount("tasks/pinboard.md");
-if (pinLines > 80) warnings.push(`tasks/pinboard.md has ${pinLines} lines (keep <= 80 so compaction rehydration stays sharp)`);
+if (pinLines > 60) warnings.push(`tasks/pinboard.md has ${pinLines} lines (keep <= 60 so compaction rehydration stays sharp)`);
 
 const curLines = lineCount("tasks/current.md");
 if (curLines > 120) warnings.push(`tasks/current.md has ${curLines} lines (archive completed waves to tasks/history/)`);

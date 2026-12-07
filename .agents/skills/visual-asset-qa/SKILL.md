@@ -18,6 +18,7 @@ Assume every generated image, sprite, or render has defects until proven clean b
 
 - **0.5-Second Silent Test («немой тест»):** for Before/After visuals, hide the captions — the state transition (pose, clothing, prop, lighting/mood) must read unmistakably in 0.5s.
 - **Cutouts & Real UI:** remove studio backgrounds with neural matting (`rembg` `birefnet`/`isnet`), never harsh OpenCV threshold erosion; **never** let an image generator hallucinate fake phone/app UI — composite fresh real screenshots (`2x` HiDPI) instead.
+- **Relight / Inpaint Preservation Check:** when the user asks only to adjust lighting, surface material, or one isolated object on an approved scene/architecture, verify that untouched silhouettes, fixtures (e.g., lanterns, framing, facing direction), and palette remained intact before presenting.
 - **Style-DNA Lock:** if `.agents/art-style-contract.json` or a project art skill exists, honor its contract without leaking third-party logos or forcing architectural clichés when the user asked for rendering style only.
 
 ## 3. Mandatory Critical Inspection (Zero Rubber-Stamping)
@@ -28,7 +29,7 @@ Open EVERY real generated asset via `read_file` and verify **6 axes**:
 3. **Lighting, Volume & Surface Quality:** directional form lighting without flat `+Z` cardboard washout, noisy brick clutter, or glossy CGI soap (`мыльцо`).
 4. **Anatomy, Props & Story Continuity:** hands, faces, facing direction, single clear focal prop.
 5. **Edges & Cutout Hygiene:** zero alpha halos, clipped limbs, or fake shadows.
-6. **Live-UI Fit:** check at real rendered scale (`1440x900` & `390x844` / `2x` HiDPI).
+6. **Live-UI Fit:** check at the project's target viewport(s) (`2x` HiDPI).
 
 ## 4. Mandatory Fresh `visual-critic` After Rejections (No Self-Approval)
 

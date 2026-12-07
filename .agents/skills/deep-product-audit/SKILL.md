@@ -15,11 +15,11 @@ Product, UX, UI, architecture, runtime, security, and tests are **one connected 
 
 ## Phase 1 — Whole-System Grounding & Live Probe (Pass 1)
 
-1. **Read the source of truth (parallelize discovery when large):** inspect `PROJECT_SPEC.md` (or equivalent spec), `tasks/pinboard.md`, `tasks/current.md`, `docs/accepted-locks.json` (Golden Locks — `DO NOT MODIFY`), and the core app/UI/test files. On medium/large repos, fan out Phase 1 fact-gathering in parallel in one turn (e.g., `research` subagents for codebase/test scan + `browser` subagent for `1440x900`/`390x844` live walkthrough), while keeping holistic synthesis in the parent mind.
+1. **Read the source of truth (parallelize discovery when large):** inspect `PROJECT_SPEC.md` (or equivalent spec), `tasks/pinboard.md`, `tasks/current.md`, `docs/accepted-locks.json` (Golden Locks — `DO NOT MODIFY`), and the core app/UI/test files. On medium/large repos, fan out Phase 1 fact-gathering in parallel in one turn (e.g., `research` subagents for codebase/test scan + `browser` subagent at the project's target viewport(s)), while keeping holistic synthesis in the parent mind.
 2. **Verify real runtime — never stop at static file reading:**
    - Run existing tests and check whether they test real user outcomes or are shallow stubs.
    - Boot the live app/server/build when runnable and exercise real flows + obvious edge cases (API contracts, error handling, auth/tokens, state transitions).
-   - For web/UI apps, inspect real desktop (`1440x900`) and mobile (`390x844`) surfaces via browser walkthrough when a live URL is available; never trust CSS/HTML in isolation.
+   - For web/UI apps, inspect the project's target viewport(s) (`desktop 1440x900`, `mobile 390x844`, or both only for dual-platform responsive web) via browser walkthrough when a live URL is available; never trust CSS/HTML in isolation.
 3. **Establish an honest baseline:** state clearly which wave/stage the project is *actually* in, what genuinely works end-to-end at production quality, what is broken/unwired/mocked, and what is Golden-Locked.
 
 ---
@@ -49,7 +49,7 @@ Write two clean, separate markdown documents in the project repo (UTF-8, LF) wit
 2. **`docs/fix-plan.md` (Systemic Remediation Plan by Waves):**
    - **Target Product Bar & Root Systemic Levers** (the qualitative shifts, not 5% tweaks).
    - **Independent Release Waves (`Wave 1`, `Wave 2`, ...):** up to 30–100 high-level qualitative improvements with concrete lower-level specifics (exact files, contracts, edge cases, UI/mobile states, real tests).
-   - **Acceptance Evidence per Wave:** real runtime, browser (`1440x900` + `390x844`), and independent read-only verifier criteria — never build/unit tests alone.
+   - **Acceptance Evidence per Wave:** real runtime, browser (project's target viewport(s)), and independent read-only verifier criteria — never build/unit tests alone.
    - **Explicit Cut / Non-Goals:** what we deliberately will NOT build, refactor, or touch (including Golden Locks).
 3. **Update `tasks/pinboard.md`** (<=60 lines) with the active wave goal, locked artifacts, and key constraints.
 4. **Stop before editing app code:** present a concise executive summary in chat with links to `docs/audit-report.md` and `docs/fix-plan.md` (and use `ask_question` only if genuine product/architecture forks need a decision). Wait for the user's go-ahead (*"делай по волнам"*) before implementing.

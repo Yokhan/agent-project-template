@@ -21,17 +21,18 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const TEMPLATE_ROOT = path.resolve(__dirname, "..");
-const TEMPLATE_VERSION = "7.3.3";
+const TEMPLATE_VERSION = "7.4.0";
 
 const START_MARKER = "<!-- YOKHAN-AGENT-HUB:START -->";
 const END_MARKER = "<!-- YOKHAN-AGENT-HUB:END -->";
 const HUB_TAG = ".yokhan-agent";
 
 function parseArgs(argv) {
-  const opts = { dryRun: false, skipTests: false, rollback: false, home: os.homedir() };
+  const opts = { dryRun: false, check: false, skipTests: false, rollback: false, home: os.homedir() };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--dry-run") opts.dryRun = true;
+    else if (a === "--check") opts.check = true;
     else if (a === "--skip-tests") opts.skipTests = true;
     else if (a === "--rollback") opts.rollback = true;
     else if (a === "--home" && argv[i + 1]) opts.home = path.resolve(argv[++i]);
@@ -95,6 +96,34 @@ const PREV_DIR = path.join(HOME, ".yokhan-agent.prev");
 const CLAUDE_DIR = path.join(HOME, ".claude");
 const CODEX_DIR = path.join(HOME, ".codex");
 const AGY_PLUGINS_DIR = path.join(HOME, ".gemini", "config", "plugins");
+
+if (opts.check) {
+  const mismatches = [];
+  const hubMf = path.join(HUB_DIR, "hub-manifest.json");
+  if (!fs.existsSync(hubMf)) mismatches.push(`Missing ${hubMf}`);
+  else {
+    try {
+      const v = JSON.parse(fs.readFileSync(hubMf, "utf8")).version;
+      if (v !== TEMPLATE_VERSION) mismatches.push(`Global Hub is v${v} (expected v${TEMPLATE_VERSION})`);
+    } catch { mismatches.push(`Corrupt ${hubMf}`); }
+  }
+  for (const pName of ["yokhan-core", "yokhan-visual-qa"]) {
+    const pj = path.join(AGY_PLUGINS_DIR, pName, "plugin.json");
+    if (!fs.existsSync(pj)) mismatches.push(`Missing plugin ${pName}`);
+    else {
+      try {
+        const v = JSON.parse(fs.readFileSync(pj, "utf8")).version;
+        if (v !== TEMPLATE_VERSION) mismatches.push(`Plugin ${pName} is v${v} (expected v${TEMPLATE_VERSION})`);
+      } catch { mismatches.push(`Corrupt ${pj}`); }
+    }
+  }
+  if (mismatches.length > 0) {
+    console.error(`FAIL: Global Hub drift detected:\n${mismatches.map((m) => `  - ${m}`).join("\n")}`);
+    process.exit(1);
+  }
+  console.log(`PASS: Global Hub & Antigravity plugins match v${TEMPLATE_VERSION}.`);
+  process.exit(0);
+}
 
 if (opts.rollback) {
   const metaPath = path.join(PREV_DIR, "rollback-meta.json");
@@ -161,6 +190,7 @@ const HUB_SCRIPTS = [
   "scripts/writing-library.mjs",
   "scripts/fleet-audit.mjs",
   "scripts/agy-retro.mjs",
+  "scripts/doctor.mjs",
   "scripts/tpl.mjs",
   "scripts/lib/hook-core.mjs",
   "scripts/lib/visual-qa-core.mjs",
@@ -169,8 +199,12 @@ const HUB_SCRIPTS = [
 ];
 
 if (!opts.dryRun) {
-  if (fs.existsSync(HUB_DIR)) fs.rmSync(HUB_DIR, { recursive: true, force: true });
   fs.mkdirSync(HUB_DIR, { recursive: true });
+  // Preserve ~/.yokhan-agent/logs/ telemetry across updates; refresh scripts/ and skills/ cleanly
+  for (const sub of ["scripts", "skills"]) {
+    const sp = path.join(HUB_DIR, sub);
+    if (fs.existsSync(sp)) fs.rmSync(sp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+  }
   for (const rel of HUB_SCRIPTS) {
     copyFile(path.join(TEMPLATE_ROOT, rel), path.join(HUB_DIR, rel));
   }

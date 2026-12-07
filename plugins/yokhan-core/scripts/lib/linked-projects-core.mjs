@@ -14,6 +14,7 @@ export function loadLinkedProjectsConfig(repoRoot) {
     return {
       path: cfgPath,
       schemaVersion: parsed.schemaVersion || 1,
+      strictAdvisory: Boolean(parsed.strictAdvisory),
       links: Array.isArray(parsed.links) ? parsed.links : [],
     };
   } catch (err) {
@@ -300,6 +301,7 @@ export function evaluateLinkedProjects(repoRoot, { changedFiles = null, runScrip
         repo: repoRel,
         direction: link.direction || "sibling",
         note: link.note || "",
+        strictAdvisory: Boolean(link.strictAdvisory || cfg.strictAdvisory),
         matchedFiles: matchedChanged.slice(0, 8),
         totalMatched: matchedChanged.length,
       });
@@ -323,7 +325,7 @@ export function syncLinkedMirrors(repoRoot, { dryRun = false } = {}) {
   return { synced, errors: res.errors.filter((e) => e.includes("missing-source")), warnings: res.warnings };
 }
 
-export function evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChangedFiles = null) {
+export function evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChangedFiles = null, { isSubagent = false } = {}) {
   const cfg = loadLinkedProjectsConfig(repoRoot);
   if (!cfg || cfg.links.length === 0) {
     return { action: "noop" };
@@ -335,19 +337,22 @@ export function evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChan
 
   const res = evaluateLinkedProjects(repoRoot, { changedFiles: changed, runScripts: true });
 
-  // Hard gate: mirror drift, broken references, or failing checkScript
+  // Hard gate: mirror drift, broken references, or failing checkScript (applies everywhere)
   if (res.errors.length > 0) {
     const syncHint = res.mirrorDrifts.length > 0
       ? "\nRun `node scripts/tpl.mjs links --sync` (or update the linked files manually) and re-verify before finishing."
       : "\nFix cross-project drift or update the linked project before finishing.";
     return {
       action: "continue",
+      gate: "cross-project-sync-fail",
       reason: `CROSS-PROJECT SYNC GATE FAILED:\n${res.errors.map((e) => `- ${e}`).join("\n")}${syncHint}`,
     };
   }
 
-  // One-shot advisory gate for watch-only links (at most ONCE per link per session — never re-nags on every subsequent edit)
-  if (res.advisoryMatches.length > 0) {
+  // Advisory watch-only links do NOT block Stop by default (zero noise in subagents & routine work);
+  // they fire once per session ONLY in main chats when explicitly opted-in via `"strictAdvisory": true`.
+  const optedInAdvisories = isSubagent ? [] : res.advisoryMatches.filter((m) => m.strictAdvisory);
+  if (optedInAdvisories.length > 0) {
     const stateDir = artifactDir
       ? path.join(artifactDir, "scratch")
       : path.join(os.tmpdir(), "yokhan-hooks", crypto.createHash("sha256").update(path.resolve(repoRoot).toLowerCase()).digest("hex").slice(0, 12));
@@ -365,7 +370,7 @@ export function evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChan
       }
     }
 
-    const freshAdvisories = res.advisoryMatches.filter((m) => !promptedLinks.has(m.linkName));
+    const freshAdvisories = optedInAdvisories.filter((m) => !promptedLinks.has(m.linkName));
     if (freshAdvisories.length === 0) {
       return { action: "noop" };
     }
@@ -385,6 +390,7 @@ export function evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChan
 
     return {
       action: "continue",
+      gate: "cross-project-sync-advisory",
       reason:
         "CROSS-PROJECT SYNC CHECK (one-time per session): You modified shared assets/design/contract files watched by linked project(s):\n" +
         lines.join("\n") +

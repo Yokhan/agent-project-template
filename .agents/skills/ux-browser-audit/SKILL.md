@@ -23,5 +23,7 @@ Check `.agents/visual-qa.json` `"viewports"` first; if unset, infer from project
 ## Audit Checklist
 
 1. **Rendered visuals (`read_file` on screenshots):** first-screen fit, contrast over media, touch targets, scroll/autoplay triggers, zero broken images, console errors, failed network requests, or unstyled flashes.
-2. **Production edge flows (Tier 3):** returning from payment/OAuth redirects (no duplicate login prompts), cold-load performance, empty/error states (cause + next action, never bare `"Error"`).
-3. **Report defects first:** viewport, reproduction step, and screenshot reference before summarizing what works.
+2. **Post-CTA & form-submit destination proof:** never stop at "form filled / button clicked" — explicitly verify the actual destination screen, URL, and rendered data *after* submit/completion (e.g., finishing an onboarding quiz must actually open the home/result screen).
+3. **Auth / dev-bypass hygiene:** when testing gated screens locally, prefer dev-seed / `?demo=` / mock-auth helpers over repeatedly asking the user to manually re-login inside the browser sandbox.
+4. **Production edge flows (Tier 3):** returning from payment/OAuth redirects (no duplicate login prompts), cold-load performance, empty/error states (cause + next action, never bare `"Error"`).
+5. **Report defects first:** viewport, reproduction step, and screenshot reference before summarizing what works.
