@@ -68,6 +68,7 @@ function stagePlugin(name, { includeRules, skillFilter }) {
     "scripts/lib/visual-qa-core.mjs",
     "scripts/lib/text-policy.mjs",
     "scripts/lib/linked-projects-core.mjs",
+    "scripts/lib/skill-overrides.mjs",
   ]) {
     copyFile(path.join(ROOT, rel), path.join(pRoot, rel));
   }

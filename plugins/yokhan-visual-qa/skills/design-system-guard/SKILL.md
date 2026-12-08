@@ -40,3 +40,10 @@ Whenever an improvement, cleanup, or strict rule on ANY DS atom, molecule, or CS
 2. **Immediately scan sibling molecules & primitives** in the same family and across the DS (`SectionTabs`, `TabBar`, `FilterChips`, `Chip`, `Pill`, `ActionButton`, `NavBar`, `Card`, `Badge`, `Input`, shared `*-primitives.css`) — grep for the same removed/changed prop, class, surface variant, or anti-pattern.
 3. **Propose a concise Ripple-Review list in your reply** (concrete component/file -> same loophole or inconsistency found -> proposed unification) and explicitly ask the user: **"Align these related molecules now so the DS stays coherent, or defer them and move to screens?"**
 4. **Respect Keep-List Lock:** inspect and propose first — do NOT silently rewrite untouched approved sibling molecules until the user confirms (unless they explicitly asked to sweep the whole family).
+
+## 6. Adaptive Project Evolution & Lesson Capture (Mutable Overlay)
+
+Keep the core DS invariants immutable while evolving project-specific DS rules and molecule families from user feedback:
+- Whenever the user locks in a strict DS convention (e.g., *"no backdoor badge props on navigation controls"*, or registers a custom sibling family across folders), record it via:
+  `node ~/.yokhan-agent/scripts/tpl.mjs evolve record --skill design-system-guard --rule "<rule>" --reason "<user feedback>" [--family "controls:segmented-control.tsx,section-tabs.tsx,chip-filter.tsx"] [--scope project|global-candidate]`
+- Active project DS rules and sibling families are auto-loaded by `SessionStart` and the `DS SIBLING-MOLECULE RIPPLE GATE`, and cross-project patterns feed global template upgrades via `tpl.mjs evolve distill`.

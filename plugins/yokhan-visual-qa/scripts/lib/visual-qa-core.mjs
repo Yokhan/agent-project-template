@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { resolveRepoRoot, getSessionChangedFiles } from "./hook-core.mjs";
+import { CORE_MIN_PROMPT_LENGTH, loadSkillOverride } from "./skill-overrides.mjs";
 
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 const IGNORED_PREVIEW_RE = /(?:^|[_-])(?:preview|sheet|board|compare|comparison|proof|grid|contact|before|after|composite|diff|mockup|collage|screenshot|screen|step\d*|crop|render|turntable|debug|tmp|test|check|frame|clay|overlay|wireframe|diag|audit)(?:[_.-]|$)/i;
@@ -232,7 +233,7 @@ export function validateStyleContractPrompt(promptText, contract, repoRoot) {
   return { allow: errors.length === 0, errors };
 }
 
-export function validateImagePromptQuality(promptText, args = {}) {
+export function validateImagePromptQuality(promptText, args = {}, repoRoot = "") {
   const raw = String(promptText || "").trim();
   if (!raw) return { allow: false, reason: "Empty prompt for image generation." };
   // Valid JSON prompts are governed by project schemas / prompt compilers -> allow
@@ -243,15 +244,25 @@ export function validateImagePromptQuality(promptText, args = {}) {
     : Array.isArray(args.imagePaths) ? args.imagePaths.length > 0
     : Boolean(args.referenceImage || args.ReferenceImage);
 
-  // 1. Block lazy one-line auto-prompts (<80 chars without refs or structured detail)
-  if (raw.length < 80) {
+  const override = repoRoot ? loadSkillOverride(repoRoot, "image-prompt-craft") : null;
+  const minLen = Math.max(
+    CORE_MIN_PROMPT_LENGTH,
+    Number(override?.promptOverrides?.minLength || CORE_MIN_PROMPT_LENGTH)
+  );
+
+  // 1. Block lazy one-line auto-prompts (<minLen chars without structured detail)
+  if (raw.length < minLen) {
+    const refHint = Array.isArray(override?.preferredRefs) && override.preferredRefs.length > 0
+      ? `\nProject preferred style refs: ${override.preferredRefs.slice(0, 3).join(", ")}`
+      : "";
     return {
       allow: false,
       reason:
-        `IMAGE PROMPT GUARD BLOCKED: Prompt is too short/vague (${raw.length} chars) — weak auto-prompting produces generic AI slop.\n` +
+        `IMAGE PROMPT GUARD BLOCKED: Prompt is too short/vague (${raw.length} chars; floor=${minLen}) — weak auto-prompting produces generic AI slop.\n` +
         "Load `image-prompt-craft` skill and provide either:\n" +
         "  (A) Reference-First: attach style/prop refs in `ImagePaths` (assigning each image's role) + describe literally what enters the frame by planes; OR\n" +
-        "  (B) Zero-Ref Blueprint: Subject + Living Action + Background/Midground/Foreground planes + Directional Lighting + Medium/Textures.",
+        "  (B) Zero-Ref Blueprint: Subject + Living Action + Background/Midground/Foreground planes + Directional Lighting + Medium/Textures." +
+        refHint,
     };
   }
 
@@ -274,6 +285,25 @@ export function validateImagePromptQuality(promptText, args = {}) {
       reason:
         "IMAGE PROMPT GUARD BLOCKED: Prompt relies on generic buzzwords without concrete lighting, framing, or plane-by-plane scene description. " +
         "Load `image-prompt-craft` and describe physical objects, planes, directional light, and medium literally.",
+    };
+  }
+
+  // 4. Enforce project-evolved banned patterns from .agents/skill-overrides/image-prompt-craft.json
+  const projectBans = Array.isArray(override?.bannedPatterns) ? override.bannedPatterns : [];
+  for (const ban of projectBans) {
+    if (!ban?.pattern) continue;
+    let re;
+    try { re = new RegExp(ban.pattern, "i"); } catch { continue; }
+    const m = raw.match(re);
+    if (!m) continue;
+    const prefix = raw.slice(Math.max(0, m.index - 24), m.index);
+    if (/\b(?:no|zero|without|never|avoid)\s+(?:\w+\s+){0,2}$/i.test(prefix)) continue;
+    return {
+      allow: false,
+      reason:
+        `IMAGE PROMPT PROJECT OVERLAY BLOCKED: Prompt matched project-banned pattern /${ban.pattern}/` +
+        (ban.reason ? ` (${ban.reason})` : "") +
+        ". Adapt prompt to obey `.agents/skill-overrides/image-prompt-craft.json`.",
     };
   }
 
@@ -310,7 +340,7 @@ export function handleVisualQaEvent(payload, options = {}) {
           };
         }
       } else {
-        const quality = validateImagePromptQuality(promptStr, args);
+        const quality = validateImagePromptQuality(promptStr, args, repoRoot);
         if (!quality.allow) {
           return {
             action: "deny",

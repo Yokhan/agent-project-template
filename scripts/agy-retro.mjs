@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { distillLessons } from "./lib/skill-overrides.mjs";
 
 const args = process.argv.slice(2);
 const daysIdx = args.indexOf("--days");
@@ -56,6 +57,8 @@ const stats = {
     textPolicyGate: 0,
     mojibakePrevent: 0,
     artStyleDenied: 0,
+    imagePromptDenied: 0,
+    dsRippleGate: 0,
     goldenLockAsk: 0,
     safetyDeny: 0,
   },
@@ -154,14 +157,22 @@ for (const ent of fs.readdirSync(brainDir, { withFileTypes: true })) {
     if (line.includes("TEXT POLICY GATE")) stats.hooks.textPolicyGate++;
     if (line.includes("TEXT POLICY GUARD BLOCKED")) stats.hooks.mojibakePrevent++;
     if (line.includes("ART-STYLE JSON HOOK BLOCKED") || line.includes("STYLE-DNA GUARD BLOCKED")) stats.hooks.artStyleDenied++;
+    if (line.includes("IMAGE PROMPT GUARD BLOCKED") || line.includes("IMAGE PROMPT PROJECT OVERLAY BLOCKED")) stats.hooks.imagePromptDenied++;
+    if (line.includes("DS SIBLING-MOLECULE RIPPLE GATE")) stats.hooks.dsRippleGate++;
     if (line.includes("GOLDEN LOCK PROTECTION")) stats.hooks.goldenLockAsk++;
     if (line.includes("SAFETY GUARD BLOCKED")) stats.hooks.safetyDeny++;
   }
 }
 
 const pct = (a, b) => (b > 0 ? Number(((a / b) * 100).toFixed(1)) : 0);
+const lessonsReport = distillLessons({ days });
 const summary = {
   ...stats,
+  lessons: {
+    journalEntries: lessonsReport.journalEntries,
+    promoteCandidatesReady: lessonsReport.promoteCandidates.length,
+    projectOnly: lessonsReport.projectOnly.length,
+  },
   rates: {
     frictionRatePct: pct(stats.frictionMessages, stats.userMessages),
     commandFailRatePct: pct(stats.commandsFailed, stats.commandsTotal),
@@ -179,7 +190,8 @@ if (asJson) {
   console.log(`Main user turns: ${stats.userMessages} | Friction: ${stats.frictionMessages} (${summary.rates.frictionRatePct}%) | Compactions (main/sub): ${stats.compactionsMain}/${stats.compactionsSubagent}`);
   console.log(`Commands: ${stats.commandsTotal} | Failed: ${stats.commandsFailed} (${summary.rates.commandFailRatePct}%) | PowerShell/bash syntax: ${stats.powershellQuotingOrBashErrors}`);
   console.log(`Subagents spawned: ${stats.subagentsTotal} | Flash tier: ${stats.subagentsFlash} (${summary.rates.flashSubagentSharePct}%) | Browser calls (main): ${stats.browserCallsMain} (${summary.rates.browserCallsPerMainChat}/chat)`);
-  console.log(`Hooks — Honesty(main/sub): ${stats.hooks.honestyGateMain}/${stats.hooks.honestyGateSubagent} | HygieneSpam: ${stats.hooks.chatHygieneSpam} | VisQA(pre/stop/deny): ${stats.hooks.visualQaPreInv}/${stats.hooks.visualQaStop}/${stats.hooks.visualQaDeny}`);
-  console.log(`Hooks — CrossSync(fail/advMain/advSub): ${stats.hooks.crossSyncFail}/${stats.hooks.crossSyncAdvisoryMain}/${stats.hooks.crossSyncAdvisorySubagent} | TextPolicy/Mojibake: ${stats.hooks.textPolicyGate}/${stats.hooks.mojibakePrevent} | ArtStyleDenied: ${stats.hooks.artStyleDenied}`);
+  console.log(`Hooks — Honesty(main/sub): ${stats.hooks.honestyGateMain}/${stats.hooks.honestyGateSubagent} | DSRipple: ${stats.hooks.dsRippleGate} | HygieneSpam: ${stats.hooks.chatHygieneSpam} | VisQA(pre/stop/deny): ${stats.hooks.visualQaPreInv}/${stats.hooks.visualQaStop}/${stats.hooks.visualQaDeny}`);
+  console.log(`Hooks — CrossSync(fail/advMain/advSub): ${stats.hooks.crossSyncFail}/${stats.hooks.crossSyncAdvisoryMain}/${stats.hooks.crossSyncAdvisorySubagent} | TextPolicy/Mojibake: ${stats.hooks.textPolicyGate}/${stats.hooks.mojibakePrevent} | ArtStyle/ImgPrompt: ${stats.hooks.artStyleDenied}/${stats.hooks.imagePromptDenied}`);
+  console.log(`Adaptive Learning — Lessons recorded: ${summary.lessons.journalEntries} | Global promotion candidates: ${summary.lessons.promoteCandidatesReady} (run \`tpl.mjs evolve distill\`)`);
   console.log("Friction categories:", Object.entries(stats.frictionCategories).map(([k, v]) => `${k}=${v}`).join(", "));
 }

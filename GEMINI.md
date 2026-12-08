@@ -1,5 +1,5 @@
 # Antigravity (Gemini) Guide
-<!-- Template Version: 7.5.1 -->
+<!-- Template Version: 7.6.0 -->
 
 Inherits `AGENTS.md`. Antigravity-specific tool routing:
 

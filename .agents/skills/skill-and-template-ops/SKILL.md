@@ -24,3 +24,4 @@ Use when authoring `project-*` skills, auditing/pruning engineering prose, updat
 - `sync <template-dir> <project-dir> --plan-file <outside.json> [--apply]` — safe digest-bound update for standalone repos.
 - `lock add <path> --reason "..."` — add Golden Lock protection.
 - `fleet` / `retro --days 7` — fleet health and real transcript telemetry (Friction Rate, Command Errors, Compactions).
+- `evolve record|list|prune|distill` — evolve per-project mutable overlays (`.agents/skill-overrides/<skill>.json`, protected from weakening core invariants) and distill cross-project lessons from `~/.yokhan-agent/logs/lessons-journal.jsonl` + hook telemetry into global template upgrades (promote patterns proven across `>=2` projects or `>=3` occurrences; prune local duplicates after promotion).

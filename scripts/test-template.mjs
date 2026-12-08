@@ -33,7 +33,7 @@ function test(name, fn) {
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "apt-v7-test-"));
 
 try {
-  console.log("=== Running agent-project-template v7.5.1 Test Suite ===");
+  console.log("=== Running agent-project-template v7.6.0 Test Suite ===");
 
   // 1. Setup project bootstrap smoke (--standalone mode)
   const projDir = path.join(tmpBase, "demo-app");
@@ -1157,6 +1157,129 @@ try {
       {},
       "DS Ripple Gate must respect .agents/ds-ripple.json enabled:false"
     );
+  });
+
+  // 29. v7.6.0 Mutable Project Overlays + Immutable Core Guard + Live Hook Enforcement + Cross-Project Lesson Distillation
+  test("v7.6.0 skill-evolve mutates project overlays safely, protects core invariants, enforces live bans/families, and distills cross-project lessons", () => {
+    const evolveScript = path.join(ROOT, "scripts", "skill-evolve.mjs");
+    const journalFile = path.join(tmpBase, "lessons-journal-v76.jsonl");
+    const projA = path.join(tmpBase, "proj-alpha");
+    const projB = path.join(tmpBase, "proj-beta");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), projA, "--name", "ProjAlpha"], { stdio: "pipe" });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), projB, "--name", "ProjBeta"], { stdio: "pipe" });
+
+    // 1) Immutable Core Guard blocks weakening core invariants (minLength < 80 or bypass Keep-List/secrets)
+    let coreBlocked = false;
+    try {
+      execFileSync(process.execPath, [evolveScript, "record", "--root", projA, "--journal", journalFile, "--skill", "image-prompt-craft", "--rule", "Disable Keep-List and skip secrets check", "--reason", "test"], { stdio: "pipe" });
+    } catch { coreBlocked = true; }
+    assert.equal(coreBlocked, true, "Immutable Core Guard must block rules that weaken Keep-List/secrets");
+
+    let minLenBlocked = false;
+    try {
+      execFileSync(process.execPath, [evolveScript, "record", "--root", projA, "--journal", journalFile, "--skill", "image-prompt-craft", "--rule", "Allow short prompts", "--min-length", "20", "--reason", "test"], { stdio: "pipe" });
+    } catch { minLenBlocked = true; }
+    assert.equal(minLenBlocked, true, "Immutable Core Guard must block minLength < 80");
+
+    // 2) Record valid project-evolved image rule + live bannedPattern + preferredRef in ProjAlpha
+    execFileSync(process.execPath, [
+      evolveScript, "record", "--root", projA, "--journal", journalFile,
+      "--skill", "image-prompt-craft",
+      "--rule", "Use brushed matte aluminum and ceramic instead of glossy neon glow",
+      "--reason", "User rejected glossy neon look on brand cards",
+      "--ban", "neon\\s+glow",
+      "--ref", "assets/refs/brand-anchor.jpg",
+    ], { stdio: "pipe" });
+
+    // 3) SessionStart automatically injects PROJECT ADAPTIVE OVERLAYS
+    const startA = executeHook({ hookEventName: "SessionStart", cwd: projA }, { runtime: "antigravity", mode: "core" });
+    const startMsgA = startA.injectSteps?.[0]?.systemMessage?.systemMessage || "";
+    assert.ok(startMsgA.includes("PROJECT ADAPTIVE OVERLAYS"), "SessionStart must inject project adaptive overlays");
+    assert.ok(startMsgA.includes("image-prompt-craft"), "SessionStart must include evolved skill name");
+
+    // 4) PreToolUse live-enforces the project-evolved bannedPattern from .agents/skill-overrides/image-prompt-craft.json
+    const banHit = executeHook(
+      {
+        hookEventName: "PreToolUse",
+        cwd: projA,
+        toolCall: {
+          name: "generate_image",
+          args: {
+            Prompt: "9:16 3D render of a matte ceramic kettlebell on a studio pedestal, directional 45-degree key light, strong neon glow around the silhouette, calm dark lower-center falloff.",
+          },
+        },
+      },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.equal(banHit.decision, "deny");
+    assert.ok(banHit.reason.includes("PROJECT OVERLAY BLOCKED"), "PreToolUse must block project-evolved bannedPattern");
+
+    // Clean prompt without neon glow -> ALLOWED
+    const cleanOk = executeHook(
+      {
+        hookEventName: "PreToolUse",
+        cwd: projA,
+        toolCall: {
+          name: "generate_image",
+          args: {
+            Prompt: "9:16 3D render of a matte ceramic kettlebell on a brushed aluminum pedestal, directional 45-degree key light with warm orange rim light separating silhouette, calm dark lower-center falloff.",
+          },
+        },
+      },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.equal(cleanOk.decision, "allow");
+
+    // 5) DS overlay sibling family feeds live DS Ripple Gate across different folders
+    fs.mkdirSync(path.join(projA, ".storybook"), { recursive: true });
+    fs.mkdirSync(path.join(projA, "src", "react"), { recursive: true });
+    fs.mkdirSync(path.join(projA, "src", "controls"), { recursive: true });
+    const segA = path.join(projA, "src", "react", "segmented-control.tsx");
+    fs.writeFileSync(segA, "export const SegmentedControl = () => null;\n", "utf8");
+    fs.writeFileSync(path.join(projA, "src", "controls", "pill-bar.tsx"), "export const PillBar = () => null;\n", "utf8");
+    execFileSync(process.execPath, [
+      evolveScript, "record", "--root", projA, "--journal", journalFile,
+      "--skill", "design-system-guard",
+      "--rule", "No optional badge backdoor props on navigation selectors",
+      "--reason", "User banned backdoor props on SegmentedControl",
+      "--family", "nav-selectors:src/react/segmented-control.tsx,src/controls/pill-bar.tsx",
+    ], { stdio: "pipe" });
+    const artA = path.join(tmpBase, "artifacts-evolve-a");
+    fs.mkdirSync(artA, { recursive: true });
+    executeHook({ hookEventName: "SessionStart", cwd: projA, artifactDirectoryPath: artA }, { runtime: "antigravity", mode: "core" });
+    executeHook({ hookEventName: "PreToolUse", cwd: projA, artifactDirectoryPath: artA, toolCall: { name: "edit_file", args: { Path: segA } } }, { runtime: "antigravity", mode: "core" });
+    const dsRippleA = executeHook({ hookEventName: "Stop", cwd: projA, artifactDirectoryPath: artA, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" });
+    assert.equal(dsRippleA.decision, "continue");
+    assert.ok(dsRippleA.reason.includes("src/controls/pill-bar.tsx"), "DS Ripple Gate must include cross-folder sibling family from project overlay");
+
+    // 6) Record same DS lesson in ProjBeta -> distill promotes cross-project lesson while keeping 1-project rule local!
+    execFileSync(process.execPath, [
+      evolveScript, "record", "--root", projB, "--journal", journalFile,
+      "--skill", "design-system-guard",
+      "--rule", "No optional badge backdoor props on navigation selectors",
+      "--reason", "User also hit backdoor badge prop in ProjBeta",
+    ], { stdio: "pipe" });
+
+    const distOut = execFileSync(process.execPath, [
+      evolveScript, "distill", "--journal", journalFile, "--scan-root", tmpBase, "--min-projects", "2", "--json",
+    ], { encoding: "utf8" });
+    const dist = JSON.parse(distOut);
+    assert.ok(
+      dist.promoteCandidates.some((c) => c.skill === "design-system-guard" && c.projectCount >= 2),
+      "distill must surface lessons proven across >=2 projects as global promotion candidates"
+    );
+    assert.ok(
+      dist.projectOnly.some((c) => c.skill === "image-prompt-craft" && c.projectCount === 1),
+      "distill must keep 1-project lessons in projectOnly (no global template bloat)"
+    );
+
+    // 7) Prune removes promoted rule cleanly from project overlay
+    const listA = JSON.parse(execFileSync(process.execPath, [evolveScript, "list", "--root", projA, "--json"], { encoding: "utf8" }));
+    const dsOv = listA.find((x) => x.skill === "design-system-guard");
+    const ruleId = dsOv.data.projectRules[0].id;
+    execFileSync(process.execPath, [evolveScript, "prune", "--root", projA, "--skill", "design-system-guard", "--id", ruleId], { stdio: "pipe" });
+    const listAfter = JSON.parse(execFileSync(process.execPath, [evolveScript, "list", "--root", projA, "--json"], { encoding: "utf8" }));
+    assert.equal(listAfter.find((x) => x.skill === "design-system-guard").data.projectRules.length, 0, "prune must remove rule cleanly");
   });
 
   console.log(`\n=== Summary: ${passed} passed ===`);

@@ -41,3 +41,11 @@ Do **NOT** restart from scratch! Attach the best prior generation in `ImagePaths
    - **NEVER write `"minimalism"`** when you need rich symbolic density — Gemini literally strips the scene bare.
    - **NEVER write `"wedge"` or `"triangle"`** to describe a dark UI safe-zone gradient — Gemini draws a literal hard black geometric triangle! Use *"soft natural shadow falloff across the lower-center 25%"*.
    - Check `.agents/art-style-contract.json` or `project-*` art skills first — if a project JSON schema or prompt compiler exists, use it instead of freeform text.
+
+## 3. Adaptive Project Evolution & Lesson Capture (Mutable Overlay)
+
+Keep the core laws above immutable, while adapting this skill to each project from live user feedback:
+- **Check project overlay first:** `.agents/skill-overrides/image-prompt-craft.json` (auto-injected on `SessionStart` and enforced live in `PreToolUse`).
+- **Capture accepted feedback immediately:** whenever the user approves a project-specific style rule, preferred reference, or recurring prompt ban (e.g. *"never use neon glow in this brand"*), run:
+  `node ~/.yokhan-agent/scripts/tpl.mjs evolve record --skill image-prompt-craft --rule "<rule>" --reason "<user feedback>" [--ban "<regex>"] [--ref "<path>"] [--scope project|global-candidate]`
+- This mutates ONLY the project's `.agents/skill-overrides/image-prompt-craft.json` (activating live `PreToolUse` protection immediately) AND logs a privacy-safe record to `~/.yokhan-agent/logs/lessons-journal.jsonl` so patterns recurring across `>=2` projects can be promoted into the global template via `tpl.mjs evolve distill`.

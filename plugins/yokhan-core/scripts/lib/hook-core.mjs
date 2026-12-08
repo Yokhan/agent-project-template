@@ -5,6 +5,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { checkFilesTextPolicy, hasMojibake, isTextFile } from "./text-policy.mjs";
 import { evaluateLinkedProjectsForStop, getChangedFiles } from "./linked-projects-core.mjs";
+import { formatOverridesForSessionStart, loadSkillOverride } from "./skill-overrides.mjs";
 
 const SENSITIVE_PATH_PATTERNS = [
   /(?:^|[\\/])\.env(?:\.(?!example$|sample$|template$).+)?$/i,
@@ -371,7 +372,34 @@ function evaluateDsRippleGateForStop(repoRoot, artifactDir, sessionId, isSubagen
   }
 
   const siblings = findSiblingDsFiles(repoRoot, editedDs, 8);
-  const siblingLine = siblings.length > 0 ? `Nearby sibling DS files to scan: ${siblings.join(", ")}\n` : "";
+  // Merge project-evolved DS sibling families & rules from .agents/skill-overrides/design-system-guard.json
+  const dsOverride = loadSkillOverride(repoRoot, "design-system-guard");
+  const editedBases = new Set(editedDs.map((p) => path.posix.basename(p).toLowerCase()));
+  const editedLower = new Set(editedDs.map((p) => p.toLowerCase()));
+  const familySiblings = [];
+  if (dsOverride?.dsOverrides?.siblingFamilies && typeof dsOverride.dsOverrides.siblingFamilies === "object") {
+    for (const members of Object.values(dsOverride.dsOverrides.siblingFamilies)) {
+      if (!Array.isArray(members)) continue;
+      const hit = members.some((m) => {
+        const ml = String(m).toLowerCase();
+        return editedLower.has(ml) || editedBases.has(path.posix.basename(ml));
+      });
+      if (!hit) continue;
+      for (const m of members) {
+        const ml = String(m).toLowerCase();
+        if (editedLower.has(ml) || editedBases.has(path.posix.basename(ml))) continue;
+        familySiblings.push(String(m));
+      }
+    }
+  }
+  const mergedSiblings = [...new Set([...familySiblings, ...siblings])].slice(0, 10);
+  const siblingLine = mergedSiblings.length > 0 ? `Nearby/related sibling DS files to scan: ${mergedSiblings.join(", ")}\n` : "";
+  const activeProjectDsRules = Array.isArray(dsOverride?.projectRules)
+    ? dsOverride.projectRules.filter((r) => r && r.status !== "pruned").slice(-3).map((r) => r.rule)
+    : [];
+  const projectRulesLine = activeProjectDsRules.length > 0
+    ? `Active project DS overlay rules: ${activeProjectDsRules.join(" | ")}\n`
+    : "";
 
   return {
     action: "continue",
@@ -380,6 +408,7 @@ function evaluateDsRippleGateForStop(repoRoot, artifactDir, sessionId, isSubagen
       `DS SIBLING-MOLECULE RIPPLE GATE (${newlyEditedDs.length} DS component/primitive file(s) modified: ${newlyEditedDs.slice(0, 5).join(", ")}):\n` +
       "Before closing this DS improvement or jumping to app screens, audit related/sibling molecules and primitives so accepted decisions stay consistent across the entire design system!\n" +
       siblingLine +
+      projectRulesLine +
       "1. Quickly grep/inspect sibling molecules in the same family for the SAME pattern you just improved or removed (e.g., optional backdoor props like badge/appearance, contrast/surface rules, radius/height parity, token usage, states).\n" +
       "2. Do NOT silently rewrite untouched approved sibling molecules without user confirmation (Keep-List Lock).\n" +
       "3. Include a concise 'Related molecules to review' section in your reply listing concrete sibling candidates + proposed unifications, and ask whether to align them now before moving to screens (or confirm you checked siblings and none share the issue).",
@@ -402,7 +431,7 @@ function snapshotDirtyStats(repoRoot) {
   return snap;
 }
 
-const READ_ONLY_CMD_RE = /^\s*(?:git\s+(?:status|log|diff|show|branch|rev-parse|describe|tag\s+-l)\b|ls\b|dir\b|pwd\b|echo\b|rg\b|findstr\b|where\b|which\b|Get-ChildItem\b|Get-Content\b|Get-Item\b|Select-String\b|Select-Object\b|Measure-Object\b|Test-Path\b|node\s+(?:-v|--version|--check|scripts[\\/]tpl\.mjs\s+(?:validate|drift|links|fleet|retro|doctor|ds-check|help|--help))\b|python\s+--version\b|(?:npm|pnpm|yarn)\s+(?:test|run\s+(?:test|lint|typecheck|check))\b|(?:npx\s+)?(?:vitest|jest|tsc|eslint|pytest)\b|cargo\s+(?:test|check|clippy)\b|gh\s+(?:run\s+(?:list|view|watch)|pr\s+(?:list|view)|issue\s+(?:list|view))\b)/i;
+const READ_ONLY_CMD_RE = /^\s*(?:git\s+(?:status|log|diff|show|branch|rev-parse|describe|tag\s+-l)\b|ls\b|dir\b|pwd\b|echo\b|rg\b|findstr\b|where\b|which\b|Get-ChildItem\b|Get-Content\b|Get-Item\b|Select-String\b|Select-Object\b|Measure-Object\b|Test-Path\b|node\s+(?:-v|--version|--check|scripts[\\/]tpl\.mjs\s+(?:validate|drift|links|fleet|retro|doctor|ds-check|evolve\s+(?:list|distill)|help|--help))\b|python\s+--version\b|(?:npm|pnpm|yarn)\s+(?:test|run\s+(?:test|lint|typecheck|check))\b|(?:npx\s+)?(?:vitest|jest|tsc|eslint|pytest)\b|cargo\s+(?:test|check|clippy)\b|gh\s+(?:run\s+(?:list|view|watch)|pr\s+(?:list|view)|issue\s+(?:list|view))\b)/i;
 
 export function initSessionBaseline(repoRoot, artifactDir, sessionId = "") {
   const sp = getSessionStatePath(artifactDir, sessionId);
@@ -627,6 +656,10 @@ export function handleCoreEvent(payload) {
     );
     if (dsHints.length > 0) {
       parts.push(`DESIGN SYSTEM PRESENT (${dsHints.join(", ")}): Load design-system-guard; inspect tokens/Storybook first, and after accepted component improvements propose sibling-molecule parity reviews.`);
+    }
+    const adaptiveSummary = formatOverridesForSessionStart(repoRoot);
+    if (adaptiveSummary) {
+      parts.push(adaptiveSummary);
     }
     if (parts.length === 0) return { action: "noop" };
     return { action: "inject", gate: "session-start", message: parts.join("\n\n") };
