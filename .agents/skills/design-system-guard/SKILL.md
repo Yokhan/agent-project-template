@@ -1,16 +1,34 @@
 ---
 name: design-system-guard
-description: Enforce design-system tokens, component reuse, subtraction-first UI hygiene, and Storybook-to-app parity when designing, building, or reviewing interfaces.
+description: Enforce design-system tokens, circle/aspect geometry, Storybook/Flow-Map Canvas UX (zoom/pan persistence, anti-reload loops), component reuse, and DS-to-consumer delivery parity.
 ---
 
-# Design System Guard
+# Design System, Interactive Canvas & Consumer Delivery Pipeline
 
-Use whenever creating or editing UI screens, components, styles, or Storybook catalogs.
+Use whenever creating, evolving, or wiring a design system, Storybook/Portal workbench, interactive Flow-Map Canvas, or consumer UI screens.
 
-## Hard Rules
+## 1. Source-of-Truth First (Never Style From Memory)
 
-1. **Tokens, peer uniformity & color restraint:** never hardcode off-system colors, shadows, borders, radii, or font sizes; inspect existing tokens/Storybook first. Same-class interactive controls (e.g., presets vs items) MUST share one radius/height/pill token. Limit primary accent color to **max 1 focal point per zone** so attention hierarchy stays crisp.
-2. **Subtract & value-first above the fold:** show the promised result/preview first instead of walls of explanatory prose; remove redundant labels, nested borders ("frame inside frame"), unnecessary pills, and decorative clutter. External catalog headers stay outside component frames (Figma-style).
-3. **State coverage:** cover interactive states (Default, Hover, Active, Focus, Disabled, Loading, Error, Empty).
-4. **Target viewport & safe-area discipline:** design for the project's target viewport(s) — `1440x900` (desktop-focused), `390x844` / safe areas (mobile/Telegram Mini App), or both only for dual-platform responsive web — with zero unintended horizontal scroll, clipped text, or next-section bleed.
-5. **Storybook ↔ app parity:** keep live UI and design-system catalog in sync, and verify updated components render in the real app (follow `AGENTS.md` Verification Tiers — do not open the browser on every minor token/copy tweak).
+- Before writing or updating ANY screen/component, read the project's actual `tokens.css` (or `gv-tokens.css`), Storybook/catalog components, and screen-transition / flow-map table. **Never** invent outdated layouts from memory or copy legacy screens.
+- When introducing or updating a semantic token (e.g., a new section accent color), **grep and update ALL consumers** inside the DS and linked apps — never leave half the screens on old tokens or raw hex values.
+- Run `node ~/.yokhan-agent/scripts/tpl.mjs ds-check` (or the repo's `check-token-parity` / `check-rendered-tokens`) after token or component edits.
+
+## 2. Geometric, Token & Visual Hierarchy Invariants
+
+1. **Circle & Aspect-Ratio Lock (Zero Ovals / Squashed Badges!):** every circular badge, number dot, avatar, icon button, or indicator MUST enforce `aspect-ratio: 1 / 1; flex-shrink: 0; border-radius: 9999px;` (or equal fixed `width`/`height` + `flex-shrink: 0`). Verify `|width - height| <= 1px` — never let flex shrink turn circles into ovals or rounded rectangles.
+2. **Tokens, Peer Uniformity & DS Vocabulary:** never hardcode off-DS colors, radii, borders, or spacing; never invent alien patterns absent from the DS (e.g., left-accent callout bars or raw browser bullets when the DS doesn't use them). Same-class interactive controls (e.g., quick presets vs items) MUST share one radius/height/pill token. Never stuff long explanatory prose inside buttons.
+3. **Clear Selection & Color Restraint:** every selectable control (tabs, budget pills, mode chips) must have an unmistakable `selected` token state; limit primary accent color to **max 1 focal point per zone** so attention hierarchy stays crisp.
+4. **Subtract & Value-First Above the Fold:** show the promised preview/result immediately instead of walls of text; remove nested borders ("frame inside frame") and decorative clutter. External catalog headers stay outside component frames (Figma-style).
+5. **Full States & Target Viewports:** cover Default, Hover, Active, Focus, Selected, Disabled, Loading, Error, and Empty states at the project's target viewport(s) (`1440x900`, `390x844` / safe areas, or both only for dual-platform responsive web) with zero horizontal scroll or clipped text.
+
+## 3. Interactive Canvas / Storybook Workbench / Flow-Map Standards
+
+Whenever building or maintaining a visual review canvas, Storybook workbench, or design-system portal:
+1. **Zoom & Pan Persistence (Never Reset on State Toggle!):** switching a component's state, variant, or theme MUST preserve `{zoom, panX, panY}` — never snap zoom back to `100%`. Support deep inspection zoom (**up to `>= 400%`**) and an accessible **debug/overlay toggle**.
+2. **Fast Index / Grid Companion:** on multi-screen flow canvases, always provide a quick sidebar/search index or compact comparison grid so users never lose screens or variants across a huge canvas.
+3. **Anti-Reload-Loop & Server Stability:** exclude all generated previews, review JSONs, caches, and screenshots in `server.watch.ignored` (Vite/Storybook) and debounce file watchers so preview generation never triggers endless HMR reload loops. On Windows, bind explicitly to `127.0.0.1` / `0.0.0.0` and verify `200 OK` after restarts or sleep wakeups.
+
+## 4. DS → Consumer Delivery Parity (Storybook ≠ Production App!)
+
+- Updating Storybook or the DS repo does **NOT** automatically update consumer apps. Record the delivery contract (immutable package version or static-adapter SHA-256 manifest + local adapter boundary — never silently mutate copied DS CSS inside consumer services).
+- Verify in the live consumer app (`Runtime Wiring Proof`): real computed CSS tokens match the DS, icons load (`naturalWidth > 0`) without leaking between unrelated modules, and screen navigation matches the DS transition table. Follow `AGENTS.md` Verification Tiers (do not open the browser on minor Tier 1 copy/spacing tweaks).

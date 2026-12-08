@@ -14,6 +14,7 @@ const __dirname = path.dirname(__filename);
 const ALL_COMMANDS = {
   validate: "validate-template.mjs",
   drift: "check-drift.mjs",
+  "ds-check": "check-ds-health.mjs",
   links: "check-linked-projects.mjs",
   test: "test-template.mjs",
   setup: "setup-project.mjs",
@@ -34,7 +35,7 @@ const COMMANDS = Object.fromEntries(
 
 const [cmd, ...rest] = process.argv.slice(2);
 if (!cmd || cmd === "help" || cmd === "--help" || !COMMANDS[cmd]) {
-  console.log("agent-project-template v7.4.0 CLI (Node.js native)");
+  console.log("agent-project-template v7.5.0 CLI (Node.js native)");
   console.log("Usage: node scripts/tpl.mjs <command> [args]\n");
   console.log("Available commands:");
   for (const [k, v] of Object.entries(COMMANDS)) {

@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const TEMPLATE_ROOT = path.resolve(__dirname, "..");
-const TEMPLATE_VERSION = "7.4.0";
+const TEMPLATE_VERSION = "7.5.0";
 
 const START_MARKER = "<!-- YOKHAN-AGENT-HUB:START -->";
 const END_MARKER = "<!-- YOKHAN-AGENT-HUB:END -->";
@@ -186,6 +186,7 @@ const HUB_SCRIPTS = [
   "scripts/asset-qa-verdict.mjs",
   "scripts/golden-lock.mjs",
   "scripts/check-drift.mjs",
+  "scripts/check-ds-health.mjs",
   "scripts/check-linked-projects.mjs",
   "scripts/writing-library.mjs",
   "scripts/fleet-audit.mjs",

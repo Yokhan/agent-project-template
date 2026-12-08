@@ -232,6 +232,54 @@ export function validateStyleContractPrompt(promptText, contract, repoRoot) {
   return { allow: errors.length === 0, errors };
 }
 
+export function validateImagePromptQuality(promptText, args = {}) {
+  const raw = String(promptText || "").trim();
+  if (!raw) return { allow: false, reason: "Empty prompt for image generation." };
+  // Valid JSON prompts are governed by project schemas / prompt compilers -> allow
+  if ((raw.startsWith("{") && raw.endsWith("}")) || /```json\s*\{[\s\S]*?\}\s*```/i.test(raw)) {
+    return { allow: true };
+  }
+  const hasRefs = Array.isArray(args.ImagePaths) ? args.ImagePaths.length > 0
+    : Array.isArray(args.imagePaths) ? args.imagePaths.length > 0
+    : Boolean(args.referenceImage || args.ReferenceImage);
+
+  // 1. Block lazy one-line auto-prompts (<80 chars without refs or structured detail)
+  if (raw.length < 80) {
+    return {
+      allow: false,
+      reason:
+        `IMAGE PROMPT GUARD BLOCKED: Prompt is too short/vague (${raw.length} chars) — weak auto-prompting produces generic AI slop.\n` +
+        "Load `image-prompt-craft` skill and provide either:\n" +
+        "  (A) Reference-First: attach style/prop refs in `ImagePaths` (assigning each image's role) + describe literally what enters the frame by planes; OR\n" +
+        "  (B) Zero-Ref Blueprint: Subject + Living Action + Background/Midground/Foreground planes + Directional Lighting + Medium/Textures.",
+    };
+  }
+
+  // 2. Block known Gemini prompt trap: writing "wedge" or "triangle" for dark UI safe-zone gradient
+  if (/(?:safe[- ]?zone|title[- ]?zone|bottom|lower[- ]?center)[^\n.]{0,60}\b(?:wedge|triangle)\b|\b(?:wedge|triangle)\b[^\n.]{0,60}(?:safe[- ]?zone|title[- ]?zone|shadow|falloff|dark)/i.test(raw)) {
+    return {
+      allow: false,
+      reason:
+        "IMAGE PROMPT GUARD BLOCKED: Prompt uses 'wedge'/'triangle' for a UI safe zone — Gemini literally draws a hard black geometric triangle. " +
+        "Replace with 'soft natural shadow falloff across the lower-center zone'.",
+    };
+  }
+
+  // 3. Block pure buzzword soup without real lighting/composition/material direction when no refs are attached
+  const buzzwordHits = (raw.match(/\b(?:masterpiece|best quality|ultra[- ]?detailed|8k|4k|hyper[- ]?realistic|epic vibe|trending on artstation)\b/gi) || []).length;
+  const hasConcreteCue = /\b(?:light|lighting|rim|shadow|camera|shot|angle|foreground|midground|background|plane|matte|satin|aluminum|ceramic|watercolor|vector|35mm|85mm|macro|keep|change)\b/i.test(raw);
+  if (!hasRefs && buzzwordHits >= 2 && !hasConcreteCue) {
+    return {
+      allow: false,
+      reason:
+        "IMAGE PROMPT GUARD BLOCKED: Prompt relies on generic buzzwords without concrete lighting, framing, or plane-by-plane scene description. " +
+        "Load `image-prompt-craft` and describe physical objects, planes, directional light, and medium literally.",
+    };
+  }
+
+  return { allow: true };
+}
+
 export function handleVisualQaEvent(payload, options = {}) {
   const eventName = String(payload?.hookEventName || "");
   const repoRoot = resolveRepoRoot(payload);
@@ -250,13 +298,24 @@ export function handleVisualQaEvent(payload, options = {}) {
     const args = tc.args || {};
 
     if (isImageGenCall(name, args)) {
+      const promptStr = args.Prompt || args.prompt || "";
       const contract = loadArtStyleContract(repoRoot);
       if (contract) {
-        const check = validateStyleContractPrompt(args.Prompt || args.prompt || "", contract, repoRoot);
+        const check = validateStyleContractPrompt(promptStr, contract, repoRoot);
         if (!check.allow) {
           return {
             action: "deny",
+            gate: "style-dna-guard",
             reason: `STYLE-DNA GUARD BLOCKED IMAGE GENERATION:\n${check.errors.map((e) => `- ${e}`).join("\n")}\nFix the prompt to match .agents/art-style-contract.json.`,
+          };
+        }
+      } else {
+        const quality = validateImagePromptQuality(promptStr, args);
+        if (!quality.allow) {
+          return {
+            action: "deny",
+            gate: "image-prompt-guard",
+            reason: quality.reason,
           };
         }
       }

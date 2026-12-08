@@ -33,7 +33,7 @@ function test(name, fn) {
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "apt-v7-test-"));
 
 try {
-  console.log("=== Running agent-project-template v7.4.0 Test Suite ===");
+  console.log("=== Running agent-project-template v7.5.0 Test Suite ===");
 
   // 1. Setup project bootstrap smoke (--standalone mode)
   const projDir = path.join(tmpBase, "demo-app");
@@ -987,6 +987,100 @@ try {
     execFileSync(process.execPath, [path.join(ROOT, "scripts", "install-global.mjs"), "--home", home74, "--check"], { stdio: "pipe" });
     const docOut = execFileSync(process.execPath, [path.join(ROOT, "scripts", "doctor.mjs"), "--home", home74, "--json"], { encoding: "utf8" });
     assert.equal(JSON.parse(docOut).ok, true, "doctor --json must report ok:true after install-global");
+  });
+
+  // 26. v7.5.0 Image Prompt Quality Guard + image-prompt-craft staged in yokhan-visual-qa
+  test("v7.5.0 blocks lazy auto-prompts, wedge/triangle safe-zone traps, and buzzword soup; allows structured & ref-grounded prompts", () => {
+    const imgProj = path.join(tmpBase, "img-prompt-proj");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), imgProj, "--name", "ImgPromptApp"], { stdio: "pipe" });
+
+    // 1) Lazy short prompt -> DENIED
+    const shortDeny = executeHook(
+      { hookEventName: "PreToolUse", cwd: imgProj, toolCall: { name: "generate_image", args: { Prompt: "draw a cool fitness hero banner" } } },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.equal(shortDeny.decision, "deny");
+    assert.ok(shortDeny.reason.includes("IMAGE PROMPT GUARD BLOCKED"));
+
+    // 2) Safe-zone 'wedge'/'triangle' trap -> DENIED
+    const wedgeDeny = executeHook(
+      {
+        hookEventName: "PreToolUse",
+        cwd: imgProj,
+        toolCall: {
+          name: "generate_image",
+          args: {
+            Prompt: "9:16 editorial 3D render of an athlete holding a matte ceramic kettlebell, directional 45-degree key light, dark black wedge at bottom safe zone for title text.",
+          },
+        },
+      },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.equal(wedgeDeny.decision, "deny");
+    assert.ok(wedgeDeny.reason.includes("wedge"));
+
+    // 3) Buzzword soup without concrete lighting/planes/refs -> DENIED
+    const buzzDeny = executeHook(
+      {
+        hookEventName: "PreToolUse",
+        cwd: imgProj,
+        toolCall: {
+          name: "generate_image",
+          args: {
+            Prompt: "Cyberpunk fitness warrior portrait, masterpiece, best quality, ultra detailed, 8k, 4k, hyper realistic, epic vibe, trending on artstation, awesome premium style",
+          },
+        },
+      },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.equal(buzzDeny.decision, "deny");
+
+    // 4) Structured plane-by-plane + lighting prompt -> ALLOWED
+    const goodStruct = executeHook(
+      {
+        hookEventName: "PreToolUse",
+        cwd: imgProj,
+        toolCall: {
+          name: "generate_image",
+          args: {
+            Prompt: "Image 1 (Exclusive Style Reference): transfer ONLY the brushed aluminum and matte technical nylon materials and studio lighting. Midground: athletic mentor handing a matte ceramic ivory kettlebell to living human hands. Background: deep cobalt CAD grid. Lighting: 45-degree key light with warm orange rim light separating silhouette from background. Foreground: soft natural shadow falloff across the lower-center zone, zero baked text.",
+            ImagePaths: ["style-ref.jpg"],
+          },
+        },
+      },
+      { runtime: "antigravity", mode: "visual" }
+    );
+    assert.equal(goodStruct.decision, "allow");
+
+    // 5) image-prompt-craft staged inside yokhan-visual-qa
+    const tmpPlug75 = path.join(tmpBase, "plugins-v750");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "install-plugins.mjs"), "--target-dir", tmpPlug75], { stdio: "pipe" });
+    assert.ok(fs.existsSync(path.join(tmpPlug75, "yokhan-visual-qa", "skills", "image-prompt-craft", "SKILL.md")));
+  });
+
+  // 27. v7.5.0 ds-check catches circle proportion risks, Storybook reload-loop risks, and off-DS raw hexes
+  test("v7.5.0 check-ds-health catches oval circle risks, Storybook reload-loop risk, and off-DS hexes", () => {
+    const dsCheckProj = path.join(tmpBase, "ds-health-proj");
+    fs.mkdirSync(path.join(dsCheckProj, "src", "styles"), { recursive: true });
+    fs.mkdirSync(path.join(dsCheckProj, ".storybook"), { recursive: true });
+    fs.mkdirSync(path.join(dsCheckProj, ".agents"), { recursive: true });
+    fs.writeFileSync(path.join(dsCheckProj, "src", "styles", "tokens.css"), ":root { --accent: #ff5500; }\n", "utf8");
+    fs.writeFileSync(path.join(dsCheckProj, "src", "styles", "badge.css"), ".num-circle { border-radius: 50%; background: #123456; }\n", "utf8");
+    fs.writeFileSync(path.join(dsCheckProj, ".storybook", "main.ts"), "export default { addons: ['workbench-addon'] };\n", "utf8");
+
+    let strictFail = 0;
+    try {
+      execFileSync(process.execPath, [path.join(ROOT, "scripts", "check-ds-health.mjs"), "--root", dsCheckProj, "--strict"], { stdio: "pipe" });
+    } catch (err) {
+      strictFail = err.status;
+    }
+    assert.equal(strictFail, 1, "ds-check --strict must fail on circle risk + reload-loop risk + raw hex");
+
+    // Fix all 3 issues -> ds-check --strict passes!
+    fs.writeFileSync(path.join(dsCheckProj, "src", "styles", "badge.css"), ".num-circle { border-radius: 9999px; aspect-ratio: 1 / 1; flex-shrink: 0; background: var(--accent); }\n", "utf8");
+    fs.writeFileSync(path.join(dsCheckProj, ".storybook", "main.ts"), "export default { addons: ['workbench-addon'], viteFinal: (c) => ({ ...c, server: { watch: { ignored: ['**/reviews/**'] } } }) };\n", "utf8");
+    fs.writeFileSync(path.join(dsCheckProj, ".agents", "visual-qa.json"), JSON.stringify({ schemaVersion: 1, viewports: ["desktop"] }) + "\n", "utf8");
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "check-ds-health.mjs"), "--root", dsCheckProj, "--strict"], { stdio: "pipe" });
   });
 
   console.log(`\n=== Summary: ${passed} passed ===`);

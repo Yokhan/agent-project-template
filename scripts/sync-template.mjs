@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const TEMPLATE_VERSION = "7.4.0";
+const TEMPLATE_VERSION = "7.5.0";
 const SYNCED_TEMPLATE_FILES = [
   ".agents/hooks.json",
   ".claude/settings.json",

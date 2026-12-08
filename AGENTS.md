@@ -1,5 +1,5 @@
 # Agent Instructions
-<!-- Template Version: 7.4.0 -->
+<!-- Template Version: 7.5.0 -->
 
 Unified, frontier-model-first engineering rules for **Antigravity (Gemini)**, **Claude Code**, and **Codex CLI**.
 Load specialized skills from `.agents/skills/` (or `~/.yokhan-agent/skills/`) on demand — keep routine edits fast without skipping domain/copy/visual skills.
@@ -13,7 +13,7 @@ Load specialized skills from `.agents/skills/` (or `~/.yokhan-agent/skills/`) on
 5. **No silent architecture or tech-stack pivots.** Before changing rendering/tech stack or rewriting an unrelated screen, pause and ask the user with 2–3 concise options and a recommendation.
 6. **React structurally to critical feedback — ONLY on the broken axis.** Fix rejected output decisively (not 5% tweaks) while keeping approved elements frozen. After two failed local fixes on the same subsystem, stop and re-diagnose root cause before a third patch.
 7. **Fix the pattern & turn recurring bugs into code, not prose.** Check whether a broken pattern repeats across adjacent flows (without extrapolating onto already-approved tuned params). Convert recurring engineering bugs into deterministic tests, lints, or hooks rather than adding more text rules.
-8. **Ground before creating (Reuse > Reinvent).** Before writing or shortening **any** Russian user-facing copy (even inside a CSS/layout tweak), load `russian-copy-editing` + real owner writing samples. Before UI/visual/3D/storyboard work, inspect working components, source geometry, real visual references, and matching skills (`visual-asset-qa`, `3d-cad-and-render-pipeline`, `narrative-and-storyboard-craft`).
+8. **Ground before creating (Reuse > Reinvent).** Before writing or shortening **any** Russian user-facing copy (even inside a CSS/layout tweak), load `russian-copy-editing` + real owner writing samples. Before UI/DS/Canvas, image generation, 3D, or storyboard work, inspect real `tokens.css`/Storybook components, source geometry, visual references, and matching skills (`design-system-guard`, `image-prompt-craft`, `visual-asset-qa`, `3d-cad-and-render-pipeline`, `narrative-and-storyboard-craft`).
 
 ## Verification Tiers (Proportional to Risk — Avoid Token Waste)
 

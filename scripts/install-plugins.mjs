@@ -87,7 +87,7 @@ function stagePlugin(name, { includeRules, skillFilter }) {
   return pRoot;
 }
 
-const visualSkills = new Set(["visual-asset-qa", "design-system-guard", "ux-browser-audit"]);
+const visualSkills = new Set(["visual-asset-qa", "image-prompt-craft", "design-system-guard", "ux-browser-audit"]);
 
 const coreDir = stagePlugin("yokhan-core", {
   includeRules: true,
