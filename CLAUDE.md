@@ -1,5 +1,5 @@
 # Claude Code Guide
-<!-- Template Version: 7.5.0 -->
+<!-- Template Version: 7.5.1 -->
 
 Inherits `AGENTS.md` (single source of truth). Claude Code-specific wiring:
 

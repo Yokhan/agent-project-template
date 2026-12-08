@@ -1,6 +1,6 @@
 ---
 name: design-system-guard
-description: Enforce design-system tokens, circle/aspect geometry, Storybook/Flow-Map Canvas UX (zoom/pan persistence, anti-reload loops), component reuse, and DS-to-consumer delivery parity.
+description: Enforce design-system tokens, circle/aspect geometry, sibling-molecule ripple review, Storybook/Flow-Map Canvas UX, component reuse, and DS-to-consumer delivery parity.
 ---
 
 # Design System, Interactive Canvas & Consumer Delivery Pipeline
@@ -32,3 +32,11 @@ Whenever building or maintaining a visual review canvas, Storybook workbench, or
 
 - Updating Storybook or the DS repo does **NOT** automatically update consumer apps. Record the delivery contract (immutable package version or static-adapter SHA-256 manifest + local adapter boundary — never silently mutate copied DS CSS inside consumer services).
 - Verify in the live consumer app (`Runtime Wiring Proof`): real computed CSS tokens match the DS, icons load (`naturalWidth > 0`) without leaking between unrelated modules, and screen navigation matches the DS transition table. Follow `AGENTS.md` Verification Tiers (do not open the browser on minor Tier 1 copy/spacing tweaks).
+
+## 5. Sibling-Molecule Ripple Review (Propagate Accepted Decisions!)
+
+Whenever an improvement, cleanup, or strict rule on ANY DS atom, molecule, or CSS primitive is accepted by the user (e.g., removing "optional backdoor" props like `badge`/`appearance="contrast"` from `SegmentedControl`, tightening surface/radius/focus rules, or unifying states):
+1. **NEVER jump straight to screens** with "this DS block is clean, moving to screens now?" while leaving neighboring molecules inconsistent.
+2. **Immediately scan sibling molecules & primitives** in the same family and across the DS (`SectionTabs`, `TabBar`, `FilterChips`, `Chip`, `Pill`, `ActionButton`, `NavBar`, `Card`, `Badge`, `Input`, shared `*-primitives.css`) — grep for the same removed/changed prop, class, surface variant, or anti-pattern.
+3. **Propose a concise Ripple-Review list in your reply** (concrete component/file -> same loophole or inconsistency found -> proposed unification) and explicitly ask the user: **"Align these related molecules now so the DS stays coherent, or defer them and move to screens?"**
+4. **Respect Keep-List Lock:** inspect and propose first — do NOT silently rewrite untouched approved sibling molecules until the user confirms (unless they explicitly asked to sweep the whole family).

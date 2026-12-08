@@ -33,7 +33,7 @@ function test(name, fn) {
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "apt-v7-test-"));
 
 try {
-  console.log("=== Running agent-project-template v7.5.0 Test Suite ===");
+  console.log("=== Running agent-project-template v7.5.1 Test Suite ===");
 
   // 1. Setup project bootstrap smoke (--standalone mode)
   const projDir = path.join(tmpBase, "demo-app");
@@ -1081,6 +1081,82 @@ try {
     fs.writeFileSync(path.join(dsCheckProj, ".storybook", "main.ts"), "export default { addons: ['workbench-addon'], viteFinal: (c) => ({ ...c, server: { watch: { ignored: ['**/reviews/**'] } } }) };\n", "utf8");
     fs.writeFileSync(path.join(dsCheckProj, ".agents", "visual-qa.json"), JSON.stringify({ schemaVersion: 1, viewports: ["desktop"] }) + "\n", "utf8");
     execFileSync(process.execPath, [path.join(ROOT, "scripts", "check-ds-health.mjs"), "--root", dsCheckProj, "--strict"], { stdio: "pipe" });
+  });
+
+  // 28. v7.5.1 DS Sibling-Molecule Ripple Gate: fires once per edited DS component set with sibling hints; silent on stories, subagents, non-DS repos, and opt-out
+  test("v7.5.1 DS Sibling-Molecule Ripple Gate fires once on DS component edits with sibling hints and stays silent on noise/subagents/non-DS", () => {
+    const dsRepo = path.join(tmpBase, "ds-ripple-repo");
+    const mainArt = path.join(tmpBase, "artifacts-ds-ripple-main");
+    fs.mkdirSync(mainArt, { recursive: true });
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "setup-project.mjs"), dsRepo, "--name", "DesignSystem"], { stdio: "pipe" });
+    fs.mkdirSync(path.join(dsRepo, ".storybook"), { recursive: true });
+    fs.mkdirSync(path.join(dsRepo, "src", "react"), { recursive: true });
+    fs.mkdirSync(path.join(dsRepo, "src", "css"), { recursive: true });
+    fs.mkdirSync(path.join(dsRepo, "src", "stories"), { recursive: true });
+    fs.writeFileSync(path.join(dsRepo, "src", "react", "segmented-control.tsx"), "export const SegmentedControl = () => null;\n", "utf8");
+    fs.writeFileSync(path.join(dsRepo, "src", "react", "section-tabs.tsx"), "export const SectionTabs = () => null;\n", "utf8");
+    fs.writeFileSync(path.join(dsRepo, "src", "react", "chip-filter.tsx"), "export const ChipFilter = () => null;\n", "utf8");
+    fs.writeFileSync(path.join(dsRepo, "src", "css", "control-primitives.css"), ".ctrl { display: flex; }\n", "utf8");
+    fs.writeFileSync(path.join(dsRepo, "src", "stories", "SegmentedControl.stories.tsx"), "export default {};\n", "utf8");
+    execFileSync("git", ["init", "-q"], { cwd: dsRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dsRepo, stdio: "pipe" });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: dsRepo, stdio: "pipe" });
+    execFileSync("git", ["add", "."], { cwd: dsRepo, stdio: "pipe" });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: dsRepo, stdio: "pipe" });
+
+    executeHook({ hookEventName: "SessionStart", cwd: dsRepo, artifactDirectoryPath: mainArt }, { runtime: "antigravity", mode: "core" });
+
+    // 1) Stories-only edit -> silent {}
+    const storyFile = path.join(dsRepo, "src", "stories", "SegmentedControl.stories.tsx");
+    fs.writeFileSync(storyFile, "export default { title: 'Controls/Segmented' };\n", "utf8");
+    executeHook({ hookEventName: "PreToolUse", cwd: dsRepo, artifactDirectoryPath: mainArt, toolCall: { name: "edit_file", args: { Path: storyFile } } }, { runtime: "antigravity", mode: "core" });
+    assert.deepEqual(
+      executeHook({ hookEventName: "Stop", cwd: dsRepo, artifactDirectoryPath: mainArt, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" }),
+      {},
+      "Stories-only edit must not trigger DS Ripple Gate"
+    );
+
+    // 2) DS molecule + CSS primitive edit -> fires ONCE with sibling hints!
+    const segFile = path.join(dsRepo, "src", "react", "segmented-control.tsx");
+    const cssFile = path.join(dsRepo, "src", "css", "control-primitives.css");
+    fs.writeFileSync(segFile, "export const SegmentedControl = ({ label }: { label: string }) => label;\n", "utf8");
+    fs.writeFileSync(cssFile, ".ctrl { display: inline-flex; }\n", "utf8");
+    executeHook({ hookEventName: "PreToolUse", cwd: dsRepo, artifactDirectoryPath: mainArt, toolCall: { name: "edit_file", args: { Path: segFile } } }, { runtime: "antigravity", mode: "core" });
+    executeHook({ hookEventName: "PreToolUse", cwd: dsRepo, artifactDirectoryPath: mainArt, toolCall: { name: "edit_file", args: { Path: cssFile } } }, { runtime: "antigravity", mode: "core" });
+
+    const ripple1 = executeHook({ hookEventName: "Stop", cwd: dsRepo, artifactDirectoryPath: mainArt, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" });
+    assert.equal(ripple1.decision, "continue");
+    assert.ok(ripple1.reason.includes("DS SIBLING-MOLECULE RIPPLE GATE"));
+    assert.ok(ripple1.reason.includes("src/react/section-tabs.tsx"), "Must list nearby sibling molecules");
+    assert.ok(ripple1.reason.includes("src/react/chip-filter.tsx"), "Must list nearby sibling molecules");
+
+    // 3) Second Stop without new DS edits -> passes cleanly {}
+    const ripple2 = executeHook({ hookEventName: "Stop", cwd: dsRepo, artifactDirectoryPath: mainArt, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" });
+    assert.deepEqual(ripple2, {}, "DS Ripple Gate must fire strictly once per edited DS component set");
+
+    // 4) Subagent editing DS molecule -> silent {}
+    const subArt = path.join(tmpBase, "artifacts-ds-ripple-sub");
+    const subLog = path.join(subArt, ".system_generated", "logs", "transcript.jsonl");
+    fs.mkdirSync(path.dirname(subLog), { recursive: true });
+    fs.writeFileSync(subLog, JSON.stringify({ step_index: 0, source: "SYSTEM_SDK", type: "SYSTEM_MESSAGE", content: "subagent" }) + "\n", "utf8");
+    executeHook({ hookEventName: "SessionStart", cwd: dsRepo, artifactDirectoryPath: subArt, transcriptPath: subLog }, { runtime: "antigravity", mode: "core" });
+    executeHook({ hookEventName: "PreToolUse", cwd: dsRepo, artifactDirectoryPath: subArt, transcriptPath: subLog, toolCall: { name: "edit_file", args: { Path: segFile } } }, { runtime: "antigravity", mode: "core" });
+    assert.deepEqual(
+      executeHook({ hookEventName: "Stop", cwd: dsRepo, artifactDirectoryPath: subArt, transcriptPath: subLog, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" }),
+      {},
+      "Subagent must never trigger DS Ripple Gate"
+    );
+
+    // 5) Opt-out via .agents/ds-ripple.json disables gate cleanly
+    fs.writeFileSync(path.join(dsRepo, ".agents", "ds-ripple.json"), JSON.stringify({ enabled: false }) + "\n", "utf8");
+    const tabsFile = path.join(dsRepo, "src", "react", "section-tabs.tsx");
+    fs.writeFileSync(tabsFile, "export const SectionTabs = () => 'tabs';\n", "utf8");
+    executeHook({ hookEventName: "PreToolUse", cwd: dsRepo, artifactDirectoryPath: mainArt, toolCall: { name: "edit_file", args: { Path: tabsFile } } }, { runtime: "antigravity", mode: "core" });
+    assert.deepEqual(
+      executeHook({ hookEventName: "Stop", cwd: dsRepo, artifactDirectoryPath: mainArt, terminationReason: "NO_TOOL_CALL", continuationActive: false }, { runtime: "antigravity", mode: "core" }),
+      {},
+      "DS Ripple Gate must respect .agents/ds-ripple.json enabled:false"
+    );
   });
 
   console.log(`\n=== Summary: ${passed} passed ===`);

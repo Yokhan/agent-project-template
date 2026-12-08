@@ -1,5 +1,5 @@
 # Agent Instructions
-<!-- Template Version: 7.5.0 -->
+<!-- Template Version: 7.5.1 -->
 
 Unified, frontier-model-first engineering rules for **Antigravity (Gemini)**, **Claude Code**, and **Codex CLI**.
 Load specialized skills from `.agents/skills/` (or `~/.yokhan-agent/skills/`) on demand — keep routine edits fast without skipping domain/copy/visual skills.

@@ -1,7 +1,7 @@
 {
   "name": "yokhan-core",
   "displayName": "Yokhan Core (Template v7)",
-  "version": "7.5.0",
+  "version": "7.5.1",
   "description": "Frontier-model-first engineering core: anti-drift Keep-List & Fail-Closed rules, safety guards, Golden Lock, session-scoped cross-project sync, compaction pinboard rehydration, and 12 high-signal workflows (including LitAi narrative craft & 3D/CAD pipeline).",
   "author": "Yokhan",
   "suggestedPrompts": [

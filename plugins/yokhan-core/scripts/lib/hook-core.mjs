@@ -281,6 +281,111 @@ function evaluateHonestyGateForStop(repoRoot, artifactDir, sessionId, isSubagent
   };
 }
 
+const DS_COMPONENT_RE = /(?:^|\/)(?:src\/(?:react|components|molecules|atoms|organisms|primitives|ui|controls|css|styles)|(?:packages\/)?(?:ui|design-system)\/src\/[^/]+)\/.+\.(?:tsx|jsx|ts|vue|svelte|css|scss)$/i;
+const DS_COMPONENT_IGNORE_RE = /(?:\.stories\.|\.test\.|\.spec\.|\/stories\/|\/__tests__\/|\/screens\/|\/pages\/|\/views\/|\/routes\/|\/app\/|(?:^|\/)(?:index|types|constants|manifest|contract|setup|main|preview)\.(?:ts|tsx|js|jsx|mjs)$)/i;
+
+export function isDesignSystemRepo(repoRoot) {
+  if (!repoRoot) return false;
+  if (path.basename(repoRoot).toLowerCase().includes("design-system")) return true;
+  const markers = [
+    ".storybook",
+    "src/styles/tokens.css",
+    "src/css/tokens.css",
+    "src/tokens.css",
+    "tokens.css",
+    "packages/design-system",
+    "design-system/src",
+  ];
+  return markers.some((rel) => fs.existsSync(path.join(repoRoot, rel)));
+}
+
+function readDsRippleConfig(repoRoot) {
+  const cfgPath = path.join(repoRoot, ".agents", "ds-ripple.json");
+  if (!fs.existsSync(cfgPath)) return { enabled: true };
+  try {
+    const raw = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    return { enabled: raw.enabled !== false };
+  } catch {
+    return { enabled: true };
+  }
+}
+
+function findSiblingDsFiles(repoRoot, editedRelPaths, limit = 8) {
+  const editedSet = new Set(editedRelPaths.map((p) => p.toLowerCase()));
+  const dirs = [...new Set(editedRelPaths.map((p) => path.posix.dirname(p)))];
+  const siblings = [];
+  for (const relDir of dirs) {
+    const absDir = path.join(repoRoot, relDir);
+    if (!fs.existsSync(absDir)) continue;
+    let entries;
+    try {
+      entries = fs.readdirSync(absDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const ent of entries) {
+      if (!ent.isFile()) continue;
+      const candRel = relDir === "." ? ent.name : `${relDir}/${ent.name}`;
+      if (editedSet.has(candRel.toLowerCase())) continue;
+      if (!DS_COMPONENT_RE.test(candRel) || DS_COMPONENT_IGNORE_RE.test(candRel)) continue;
+      siblings.push(candRel);
+      if (siblings.length >= limit) return siblings;
+    }
+  }
+  return siblings;
+}
+
+function evaluateDsRippleGateForStop(repoRoot, artifactDir, sessionId, isSubagent) {
+  if (isSubagent) return { action: "noop" };
+  if (!isDesignSystemRepo(repoRoot)) return { action: "noop" };
+  if (!readDsRippleConfig(repoRoot).enabled) return { action: "noop" };
+
+  const sp = getSessionStatePath(artifactDir, sessionId);
+  if (!sp || !fs.existsSync(sp)) return { action: "noop" };
+
+  let state;
+  try {
+    state = JSON.parse(fs.readFileSync(sp, "utf8"));
+  } catch {
+    return { action: "noop" };
+  }
+  const touched = Array.isArray(state.touched) ? state.touched : [];
+  if (touched.length === 0) return { action: "noop" };
+
+  const editedDs = touched
+    .map((rel) => String(rel || "").replace(/\\/g, "/"))
+    .filter((rel) => rel && !IGNORED_DIRTY_RE.test(rel) && DS_COMPONENT_RE.test(rel) && !DS_COMPONENT_IGNORE_RE.test(rel));
+  if (editedDs.length === 0) return { action: "noop" };
+
+  const audited = new Set(Array.isArray(state.dsRippleAuditedFiles) ? state.dsRippleAuditedFiles : []);
+  const newlyEditedDs = editedDs.filter((f) => !audited.has(f));
+  if (newlyEditedDs.length === 0) return { action: "noop" };
+
+  // Record immediately BEFORE returning so the next Stop passes cleanly (strictly 1x per edited DS component set!)
+  try {
+    state.dsRippleAuditedFiles = [...new Set([...audited, ...editedDs])];
+    fs.mkdirSync(path.dirname(sp), { recursive: true });
+    fs.writeFileSync(sp, JSON.stringify(state) + "\n", "utf8");
+  } catch {
+    return { action: "noop" };
+  }
+
+  const siblings = findSiblingDsFiles(repoRoot, editedDs, 8);
+  const siblingLine = siblings.length > 0 ? `Nearby sibling DS files to scan: ${siblings.join(", ")}\n` : "";
+
+  return {
+    action: "continue",
+    gate: "ds-molecule-ripple",
+    reason:
+      `DS SIBLING-MOLECULE RIPPLE GATE (${newlyEditedDs.length} DS component/primitive file(s) modified: ${newlyEditedDs.slice(0, 5).join(", ")}):\n` +
+      "Before closing this DS improvement or jumping to app screens, audit related/sibling molecules and primitives so accepted decisions stay consistent across the entire design system!\n" +
+      siblingLine +
+      "1. Quickly grep/inspect sibling molecules in the same family for the SAME pattern you just improved or removed (e.g., optional backdoor props like badge/appearance, contrast/surface rules, radius/height parity, token usage, states).\n" +
+      "2. Do NOT silently rewrite untouched approved sibling molecules without user confirmation (Keep-List Lock).\n" +
+      "3. Include a concise 'Related molecules to review' section in your reply listing concrete sibling candidates + proposed unifications, and ask whether to align them now before moving to screens (or confirm you checked siblings and none share the issue).",
+  };
+}
+
 function snapshotDirtyStats(repoRoot) {
   const files = getChangedFiles(repoRoot);
   const snap = {};
@@ -297,13 +402,13 @@ function snapshotDirtyStats(repoRoot) {
   return snap;
 }
 
-const READ_ONLY_CMD_RE = /^\s*(?:git\s+(?:status|log|diff|show|branch|rev-parse|describe|tag\s+-l)\b|ls\b|dir\b|pwd\b|echo\b|rg\b|findstr\b|where\b|which\b|Get-ChildItem\b|Get-Content\b|Get-Item\b|Select-String\b|Select-Object\b|Measure-Object\b|Test-Path\b|node\s+(?:-v|--version|--check|scripts[\\/]tpl\.mjs\s+(?:validate|drift|links|fleet|retro|doctor|help|--help))\b|python\s+--version\b|(?:npm|pnpm|yarn)\s+(?:test|run\s+(?:test|lint|typecheck|check))\b|(?:npx\s+)?(?:vitest|jest|tsc|eslint|pytest)\b|cargo\s+(?:test|check|clippy)\b|gh\s+(?:run\s+(?:list|view|watch)|pr\s+(?:list|view)|issue\s+(?:list|view))\b)/i;
+const READ_ONLY_CMD_RE = /^\s*(?:git\s+(?:status|log|diff|show|branch|rev-parse|describe|tag\s+-l)\b|ls\b|dir\b|pwd\b|echo\b|rg\b|findstr\b|where\b|which\b|Get-ChildItem\b|Get-Content\b|Get-Item\b|Select-String\b|Select-Object\b|Measure-Object\b|Test-Path\b|node\s+(?:-v|--version|--check|scripts[\\/]tpl\.mjs\s+(?:validate|drift|links|fleet|retro|doctor|ds-check|help|--help))\b|python\s+--version\b|(?:npm|pnpm|yarn)\s+(?:test|run\s+(?:test|lint|typecheck|check))\b|(?:npx\s+)?(?:vitest|jest|tsc|eslint|pytest)\b|cargo\s+(?:test|check|clippy)\b|gh\s+(?:run\s+(?:list|view|watch)|pr\s+(?:list|view)|issue\s+(?:list|view))\b)/i;
 
 export function initSessionBaseline(repoRoot, artifactDir, sessionId = "") {
   const sp = getSessionStatePath(artifactDir, sessionId);
   if (!sp) return;
   try {
-    const state = { baseline: snapshotDirtyStats(repoRoot), touched: [], didMutate: false, honestyAuditedFiles: [] };
+    const state = { baseline: snapshotDirtyStats(repoRoot), touched: [], didMutate: false, honestyAuditedFiles: [], dsRippleAuditedFiles: [] };
     fs.mkdirSync(path.dirname(sp), { recursive: true });
     fs.writeFileSync(sp, JSON.stringify(state) + "\n", "utf8");
   } catch {
@@ -517,11 +622,11 @@ export function handleCoreEvent(payload) {
     if (fs.existsSync(artContract)) {
       parts.push("ART-STYLE CONTRACT ACTIVE: Read `.agents/art-style-contract.json` BEFORE calling `image-generator`/`generate_image` (prompts must match its JSON schema).");
     }
-    const dsHints = [".storybook", "src/styles/tokens.css", "tokens.css", "src/tokens.css"].filter((rel) =>
+    const dsHints = [".storybook", "src/styles/tokens.css", "src/css/tokens.css", "tokens.css", "src/tokens.css"].filter((rel) =>
       fs.existsSync(path.join(repoRoot, rel))
     );
     if (dsHints.length > 0) {
-      parts.push(`DESIGN SYSTEM PRESENT (${dsHints.join(", ")}): Inspect current tokens/Storybook components before authoring or restyling UI.`);
+      parts.push(`DESIGN SYSTEM PRESENT (${dsHints.join(", ")}): Load design-system-guard; inspect tokens/Storybook first, and after accepted component improvements propose sibling-molecule parity reviews.`);
     }
     if (parts.length === 0) return { action: "noop" };
     return { action: "inject", gate: "session-start", message: parts.join("\n\n") };
@@ -663,6 +768,12 @@ export function handleCoreEvent(payload) {
     const linkVerdict = evaluateLinkedProjectsForStop(repoRoot, artifactDir, sessionChanged, { isSubagent });
     if (linkVerdict.action !== "noop") {
       return linkVerdict;
+    }
+
+    // 1-shot DS Sibling-Molecule Ripple Gate (main chats in DS repos only; triggers once per edited DS component/primitive set)
+    const dsRippleVerdict = evaluateDsRippleGateForStop(repoRoot, artifactDir, sessionId, isSubagent);
+    if (dsRippleVerdict.action !== "noop") {
+      return dsRippleVerdict;
     }
 
     // Smart one-shot Honesty Self-Audit Gate (main chats only; counts strictly agent-authored state.touched >=5 non-doc files)
